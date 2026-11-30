@@ -1,0 +1,283 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --rose-milk: #fff4f8;
+  --berry: #68384a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+  margin: 0;
+  background: #f8f8f8;
+}
+
+body {
+  font-family: ui-rounded, "SF Pro Rounded", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+.app-viewport {
+  min-height: 100svh;
+  height: 100svh;
+}
+
+.app-scroll {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.hide-scrollbar {
+  scrollbar-width: none;
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.on-bg-card {
+  background: var(--theme-card-bg, rgba(255, 255, 255, 0.78));
+  backdrop-filter: blur(14px);
+}
+
+.app-shell {
+  --theme-page-bg: #f8f8f8;
+  --theme-frame-bg: #fff4f8;
+  --theme-card-bg: rgba(255, 255, 255, 0.78);
+  --theme-header: linear-gradient(90deg, #ff9db7, #ff86a6, #ff9fba);
+  --theme-header-notch: #ff86a6;
+  --theme-nav-bg: rgba(255, 255, 255, 0.9);
+  --theme-nav-border: rgba(251, 207, 232, 0.8);
+  --theme-hero: linear-gradient(135deg, #ffabc0, #ff92ae);
+  --theme-bg-overlay: linear-gradient(180deg, rgba(255, 244, 248, 0.36), rgba(255, 244, 248, 0.88) 58%, rgba(255, 244, 248, 0.96));
+  --theme-bg-opacity: 0.72;
+  --theme-signature-bg: rgba(255, 255, 255, 0.28);
+  --theme-signature-title: rgba(251, 207, 232, 0.7);
+  --theme-outline-bg: rgba(255, 255, 255, 0.7);
+  --theme-outline-border: #fce7f3;
+  background: var(--theme-page-bg);
+}
+
+.theme-kuromi {
+  --theme-page-bg: #18121f;
+  --theme-frame-bg: #f8f1ff;
+  --theme-card-bg: rgba(255, 255, 255, 0.82);
+  --theme-header: linear-gradient(90deg, #2a1837, #7c3aa2, #ff8bbd);
+  --theme-header-notch: #7c3aa2;
+  --theme-nav-bg: rgba(37, 23, 49, 0.9);
+  --theme-nav-border: rgba(165, 107, 196, 0.45);
+  --theme-hero: linear-gradient(135deg, #21142c 0%, #7a3aa0 52%, #ff91bf 100%);
+  --theme-bg-overlay: linear-gradient(180deg, rgba(32, 21, 42, 0.24), rgba(248, 241, 255, 0.84) 52%, rgba(248, 241, 255, 0.97));
+  --theme-bg-opacity: 0.82;
+  --theme-signature-bg: rgba(42, 24, 55, 0.13);
+  --theme-signature-title: rgba(124, 58, 162, 0.35);
+  --theme-outline-bg: rgba(255, 255, 255, 0.72);
+  --theme-outline-border: rgba(124, 58, 162, 0.2);
+}
+
+.theme-korean {
+  --theme-page-bg: #f4efe9;
+  --theme-frame-bg: #fffaf5;
+  --theme-card-bg: rgba(255, 252, 248, 0.86);
+  --theme-header: linear-gradient(90deg, #d7bba8, #f3c7c6, #e7d8c6);
+  --theme-header-notch: #f3c7c6;
+  --theme-nav-bg: rgba(255, 252, 248, 0.92);
+  --theme-nav-border: rgba(215, 187, 168, 0.42);
+  --theme-hero: linear-gradient(135deg, #d7bba8, #f2c7c3 55%, #fff0df);
+  --theme-bg-overlay: linear-gradient(180deg, rgba(255, 250, 245, 0.52), rgba(255, 250, 245, 0.9) 58%, rgba(255, 250, 245, 0.98));
+  --theme-bg-opacity: 0.58;
+  --theme-signature-bg: rgba(215, 187, 168, 0.16);
+  --theme-signature-title: rgba(168, 126, 101, 0.28);
+  --theme-outline-bg: rgba(255, 252, 248, 0.82);
+  --theme-outline-border: rgba(215, 187, 168, 0.34);
+}
+
+.theme-minimal {
+  --theme-page-bg: #f3f4f6;
+  --theme-frame-bg: #ffffff;
+  --theme-card-bg: rgba(255, 255, 255, 0.9);
+  --theme-header: linear-gradient(90deg, #111827, #4b5563);
+  --theme-header-notch: #4b5563;
+  --theme-nav-bg: rgba(255, 255, 255, 0.94);
+  --theme-nav-border: rgba(17, 24, 39, 0.1);
+  --theme-hero: linear-gradient(135deg, #111827, #4b5563);
+  --theme-bg-overlay: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.94) 56%, rgba(255, 255, 255, 0.99));
+  --theme-bg-opacity: 0.22;
+  --theme-signature-bg: rgba(17, 24, 39, 0.05);
+  --theme-signature-title: rgba(17, 24, 39, 0.22);
+  --theme-outline-bg: rgba(255, 255, 255, 0.92);
+  --theme-outline-border: rgba(17, 24, 39, 0.12);
+}
+
+.app-frame {
+  background: var(--theme-frame-bg);
+}
+
+.app-header {
+  background: var(--theme-header);
+}
+
+.app-header-notch {
+  background: var(--theme-header-notch);
+}
+
+.app-nav {
+  background: var(--theme-nav-bg);
+  border-color: var(--theme-nav-border);
+}
+
+.home-hero {
+  background: var(--theme-hero);
+}
+
+.theme-card-button,
+.theme-outline-button,
+.theme-signature {
+  border-color: var(--theme-outline-border);
+}
+
+.theme-card-button {
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.72));
+}
+
+.theme-outline-button {
+  background: var(--theme-outline-bg);
+}
+
+.theme-signature {
+  background: var(--theme-signature-bg);
+}
+
+.theme-signature-title {
+  color: var(--theme-signature-title);
+}
+
+.theme-picker {
+  background: var(--theme-card-bg);
+  backdrop-filter: blur(14px);
+  border-color: var(--theme-outline-border);
+}
+
+.theme-picker-button {
+  color: #9c7886;
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(252, 231, 243, 0.8);
+}
+
+.theme-picker-button.is-active {
+  color: #ffffff;
+  background: var(--theme-hero);
+  box-shadow: 0 8px 20px rgba(120, 64, 84, 0.16);
+}
+
+.bow-tile {
+  background-image:
+    radial-gradient(circle at 18px 16px, rgba(255, 255, 255, 0.55) 0 3px, transparent 4px),
+    radial-gradient(circle at 32px 16px, rgba(255, 255, 255, 0.55) 0 3px, transparent 4px);
+  background-size: 48px 32px;
+}
+
+.tab-bg {
+  --tab-bg-image: none;
+  position: relative;
+  background:
+    radial-gradient(circle at 15% 8%, rgba(255, 255, 255, 0.72), transparent 26%),
+    linear-gradient(180deg, #fff9fb 0%, #fff1f6 46%, #fff7fa 100%);
+}
+
+.tab-bg::before {
+  content: "";
+  position: absolute;
+  inset: 76px 0 0;
+  pointer-events: none;
+  background:
+    var(--theme-bg-overlay),
+    var(--tab-bg-image) center top / min(100%, 430px) auto no-repeat;
+  opacity: var(--theme-bg-opacity);
+}
+
+.tab-bg-home {
+  --tab-bg-image: none;
+  background:
+    radial-gradient(circle at 85% 10%, rgba(255, 214, 228, 0.86), transparent 26%),
+    linear-gradient(180deg, #fff8fb 0%, #fff1f7 55%, #fff7fa 100%);
+}
+
+.tab-bg-weather {
+  --tab-bg-image: none;
+  background:
+    radial-gradient(circle at 70% 8%, rgba(186, 230, 253, 0.62), transparent 30%),
+    linear-gradient(180deg, #fff8fb 0%, #eef8ff 55%, #fff7fa 100%);
+}
+
+.tab-bg-period {
+  --tab-bg-image: none;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(253, 164, 175, 0.42), transparent 32%),
+    linear-gradient(180deg, #fff7fb 0%, #fff0f5 56%, #fff8fa 100%);
+}
+
+.tab-bg-more {
+  --tab-bg-image: none;
+  background:
+    radial-gradient(circle at 78% 10%, rgba(255, 214, 228, 0.58), transparent 30%),
+    linear-gradient(180deg, #fff8fb 0%, #fff4f8 55%, #fff7fa 100%);
+}
+
+.tab-bg-habits {
+  --tab-bg-image: none;
+  background:
+    radial-gradient(circle at 82% 12%, rgba(187, 247, 208, 0.48), transparent 30%),
+    linear-gradient(180deg, #fff8fb 0%, #f4fff7 55%, #fff7fa 100%);
+}
+
+.tab-bg-todos {
+  --tab-bg-image: none;
+  background:
+    radial-gradient(circle at 78% 9%, rgba(253, 230, 138, 0.42), transparent 30%),
+    linear-gradient(180deg, #fff9fb 0%, #fffaf0 55%, #fff7fa 100%);
+}
+
+.tab-bg-mood {
+  background:
+    radial-gradient(circle at 80% 10%, rgba(216, 180, 254, 0.42), transparent 30%),
+    linear-gradient(180deg, #fff8fb 0%, #f9f1ff 55%, #fff7fa 100%);
+}
+
+.tab-bg-care {
+  background:
+    radial-gradient(circle at 75% 10%, rgba(255, 202, 212, 0.58), transparent 30%),
+    linear-gradient(180deg, #fff8fb 0%, #fff0f5 55%, #fff7fa 100%);
+}
+
+.tab-bg-anniversary {
+  --tab-bg-image: none;
+  background:
+    radial-gradient(circle at 80% 12%, rgba(255, 219, 232, 0.78), transparent 30%),
+    linear-gradient(180deg, #fff8fb 0%, #fff1f6 55%, #fff7fa 100%);
+}
+
+.tab-bg-wishes {
+  background:
+    radial-gradient(circle at 78% 10%, rgba(254, 205, 211, 0.66), transparent 30%),
+    linear-gradient(180deg, #fff8fb 0%, #fff0f5 55%, #fff7fa 100%);
+}
+
+.tab-bg-map {
+  --tab-bg-image: none;
+  background:
+    radial-gradient(circle at 72% 10%, rgba(125, 211, 252, 0.46), transparent 30%),
+    linear-gradient(180deg, #fff8fb 0%, #eef8ff 55%, #fff7fa 100%);
+}

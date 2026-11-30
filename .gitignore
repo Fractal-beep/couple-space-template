@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+dist/
+.vercel/
+.netlify/
+.npm-cache/
+.tools/
+.env*
+!.env.example
+*.tsbuildinfo
+*.log
+*.zip
+.DS_Store
