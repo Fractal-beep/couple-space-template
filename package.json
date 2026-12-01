@@ -1,8 +1,8 @@
 {
   "name": "couple-space-template",
   "version": "0.1.0",
-  "license": "MIT",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.107.0",
     "next": "^16.0.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"

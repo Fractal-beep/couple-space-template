@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>情侣互动小游戏合集</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    :root {
+      --bg: #fff7f8;
+      --card: rgba(255, 255, 255, 0.86);
+      --text: #5f3442;
+      --muted: #a87b89;
+      --primary: #ef7793;
+      --primary-dark: #d95e7d;
+      --coral: #ff9a8a;
+      --line: rgba(239, 119, 147, 0.18);
+      --shadow: 0 18px 42px rgba(118, 72, 88, 0.14);
+    }
+
+    html,
+    body {
+      min-height: 100%;
+      margin: 0;
+      background:
+        radial-gradient(circle at 18% 8%, rgba(255, 215, 227, 0.82), transparent 28%),
+        radial-gradient(circle at 86% 18%, rgba(255, 198, 187, 0.55), transparent 30%),
+        linear-gradient(180deg, #fff7f9 0%, #fff0f4 54%, #fffaf8 100%);
+      color: var(--text);
+      font-family: ui-rounded, "SF Pro Rounded", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button {
+      border: 0;
+      font: inherit;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .app {
+      width: min(100%, 430px);
+      min-height: 100svh;
+      margin: 0 auto;
+      padding: max(18px, env(safe-area-inset-top)) 18px max(22px, env(safe-area-inset-bottom));
+    }
+
+    .top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .brand {
+      min-width: 0;
+    }
+
+    .eyebrow {
+      margin: 0 0 6px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 28px;
+      line-height: 1.12;
+      letter-spacing: 0;
+    }
+
+    .home-copy {
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 650;
+      line-height: 1.6;
+    }
+
+    .heart {
+      display: grid;
+      flex: 0 0 auto;
+      width: 58px;
+      height: 58px;
+      place-items: center;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.66);
+      box-shadow: var(--shadow);
+      font-size: 28px;
+    }
+
+    .menu {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 13px;
+      margin-top: 22px;
+    }
+
+    .game-card {
+      min-height: 152px;
+      padding: 18px;
+      border-radius: 28px;
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(255, 248, 250, 0.76));
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(255, 255, 255, 0.78);
+      text-align: left;
+      color: var(--text);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .game-card::after {
+      content: "";
+      position: absolute;
+      right: -22px;
+      top: -24px;
+      width: 92px;
+      height: 92px;
+      border-radius: 999px;
+      background: rgba(239, 119, 147, 0.11);
+    }
+
+    .game-icon {
+      display: grid;
+      width: 48px;
+      height: 48px;
+      place-items: center;
+      border-radius: 18px;
+      background: #fff0f4;
+      font-size: 25px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .game-card h2 {
+      margin: 16px 0 7px;
+      font-size: 18px;
+      line-height: 1.2;
+      position: relative;
+      z-index: 1;
+    }
+
+    .game-card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.55;
+      position: relative;
+      z-index: 1;
+    }
+
+    .screen {
+      display: none;
+    }
+
+    .screen.active {
+      display: block;
+    }
+
+    .game-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .back {
+      display: grid;
+      width: 44px;
+      height: 44px;
+      place-items: center;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.76);
+      box-shadow: 0 10px 24px rgba(118, 72, 88, 0.10);
+      color: var(--text);
+      font-size: 20px;
+      font-weight: 900;
+    }
+
+    .game-title {
+      min-width: 0;
+    }
+
+    .game-title h2 {
+      margin: 0;
+      font-size: 22px;
+      line-height: 1.2;
+    }
+
+    .game-title p {
+      margin: 5px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .draw-wrap {
+      display: flex;
+      min-height: calc(100svh - 170px);
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .draw-card {
+      min-height: 300px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 34px 28px;
+      border-radius: 34px;
+      background:
+        radial-gradient(circle at 86% 12%, rgba(255, 207, 219, 0.5), transparent 30%),
+        linear-gradient(145deg, rgba(255, 255, 255, 0.94), rgba(255, 246, 249, 0.86));
+      border: 1px solid rgba(255, 255, 255, 0.8);
+      box-shadow: var(--shadow);
+      text-align: center;
+      transition: opacity 180ms ease, transform 180ms ease;
+    }
+
+    .draw-card.fade {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+
+    .question {
+      margin: 0;
+      font-size: 25px;
+      font-weight: 900;
+      line-height: 1.55;
+      letter-spacing: 0;
+    }
+
+    .rule {
+      min-height: 42px;
+      margin: 18px 4px 0;
+      color: #9e8790;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.6;
+      text-align: center;
+    }
+
+    .next {
+      width: 100%;
+      margin-top: 18px;
+      padding: 16px 18px;
+      border-radius: 22px;
+      background: linear-gradient(135deg, var(--primary), var(--coral));
+      box-shadow: 0 16px 30px rgba(239, 119, 147, 0.28);
+      color: white;
+      font-size: 17px;
+      font-weight: 900;
+    }
+
+    .hint {
+      margin-top: 18px;
+      padding: 14px 16px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.58);
+      border: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.6;
+    }
+
+    @media (max-width: 360px) {
+      .app {
+        padding-left: 14px;
+        padding-right: 14px;
+      }
+
+      .menu {
+        gap: 10px;
+      }
+
+      .game-card {
+        min-height: 142px;
+        padding: 15px;
+        border-radius: 24px;
+      }
+
+      .question {
+        font-size: 22px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section id="menu-screen" class="screen active" aria-label="游戏菜单">
+      <div class="top">
+        <div class="brand">
+          <p class="eyebrow">Couple Games</p>
+          <h1>情侣互动小游戏合集</h1>
+          <p class="home-copy">抽一张卡片，聊一点真心话，做一点甜甜的小事。</p>
+        </div>
+        <div class="heart" aria-hidden="true">💗</div>
+      </div>
+
+      <div class="menu" id="game-menu"></div>
+
+      <div class="hint">所有题目都写在页面 JS 数组里，后续可以直接增删题目。每个游戏会先洗牌，再依次抽取，抽完一轮自动重新洗牌。</div>
+    </section>
+
+    <section id="game-screen" class="screen" aria-label="游戏页面">
+      <div class="game-head">
+        <button class="back" type="button" id="back-btn" aria-label="返回">‹</button>
+        <div class="game-title">
+          <h2 id="game-title">心动问答</h2>
+          <p id="game-desc">轮流抽题，聊聊心里话</p>
+        </div>
+      </div>
+
+      <div class="draw-wrap">
+        <article class="draw-card" id="draw-card">
+          <p class="question" id="question">点击下方按钮开始</p>
+        </article>
+        <p class="rule" id="game-rule">两人轮流抽题，认真回答对方的问题</p>
+        <button class="next" type="button" id="next-btn">下一题</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const games = [
+      {
+        id: "questions",
+        icon: "💞",
+        title: "心动问答",
+        desc: "轮流抽题，聊聊心里话",
+        rule: "两人轮流抽题，认真回答对方的问题",
+        button: "下一题",
+        questions: [
+          "你第一次觉得「就是这个人了」是在什么时候?",
+          "如果能和我一起去任何地方旅行,你最想去哪里?",
+          "你最希望我们五年后过着怎样的生活?",
+          "我做过的哪件小事,让你一直记到现在?",
+          "你觉得我们之间最珍贵的东西是什么?",
+          "有没有什么话,你一直想对我说却没说出口?",
+          "抛开外表,你最喜欢我身上哪一点?",
+          "哪个瞬间让你特别清楚地感觉到「我被爱着」?",
+          "你希望我能更多地了解你的哪一面?",
+          "我们刚认识时,你对我的第一印象是什么?",
+          "有没有一个愿望,是你想和我一起完成的?",
+          "和我在一起之后,你觉得自己有什么改变?",
+          "如果用一种颜色形容我们的关系,你会选哪种?为什么?",
+          "下次吵架的时候,你希望我怎么对你?"
+        ]
+      },
+      {
+        id: "choices",
+        icon: "🍓",
+        title: "甜蜜二选一",
+        desc: "快速选择,了解彼此喜好",
+        rule: "看到题目同时说出答案,看你们想的是不是一样",
+        button: "换一题",
+        questions: [
+          "一起宅家看电影 还是 出门压马路?",
+          "山里露营 还是 海边度假?",
+          "我亲手做饭 还是 一起出去吃?",
+          "早起约会 还是 熬夜聊天?",
+          "神秘惊喜礼物 还是 一起挑选礼物?",
+          "养一只猫 还是 养一只狗?",
+          "安静的咖啡馆 还是 热闹的夜市?",
+          "收到一封长情书 还是 收到一大束花?",
+          "牵手散步 还是 拥抱着发呆?",
+          "记录每一天的日常 还是 攒钱去远方?",
+          "你做计划 还是 我做计划?",
+          "甜甜的撒娇 还是 默默的陪伴?"
+        ]
+      },
+      {
+        id: "tasks",
+        icon: "🎀",
+        title: "爱的任务",
+        desc: "抽到就要完成的小挑战",
+        rule: "抽到的任务,要在现在马上完成哦",
+        button: "再抽一个",
+        questions: [
+          "给对方一个长达 20 秒的拥抱",
+          "真诚地夸对方三个优点",
+          "牵着手,看着对方的眼睛 30 秒不许笑",
+          "一起回忆并讲述你们的第一次约会",
+          "在对方额头上轻轻一吻",
+          "模仿一个对方平时的可爱小习惯",
+          "说出今天对方最让你心动的一个瞬间",
+          "给对方做一件贴心的小事(倒水 / 捏肩 / 整理头发)",
+          "一起小声合唱一段你们都喜欢的歌",
+          "对着对方说一句肉麻的情话,不许害羞",
+          "互换手机壁纸看一眼,说说为什么用这张",
+          "回答:此刻最想和对方一起做的一件事是什么"
+        ]
+      },
+      {
+        id: "quiz",
+        icon: "✨",
+        title: "默契大考验",
+        desc: "各自作答,看默契指数",
+        rule: "两人各自把答案写下来,再亮出来对比,猜中越多越默契",
+        button: "下一道",
+        questions: [
+          "对方最喜欢的食物是什么?",
+          "对方最害怕 / 最讨厌的东西是什么?",
+          "对方理想中的周末是怎么度过的?",
+          "对方最近一次开心,是因为什么?",
+          "对方最想去的旅行目的地是哪里?",
+          "对方睡觉时通常是什么姿势?",
+          "对方最不想做的家务是什么?",
+          "如果中了大奖,对方第一件想做的事?",
+          "对方心情不好时,最希望被怎么对待?",
+          "对方手机里最近听得最多的一首歌?",
+          "对方小时候的梦想是什么?",
+          "在对方眼里,你最可爱的地方是什么?"
+        ]
+      }
+    ];
+
+    const state = {
+      activeGame: null,
+      decks: {}
+    };
+
+    const menuScreen = document.getElementById("menu-screen");
+    const gameScreen = document.getElementById("game-screen");
+    const gameMenu = document.getElementById("game-menu");
+    const gameTitle = document.getElementById("game-title");
+    const gameDesc = document.getElementById("game-desc");
+    const gameRule = document.getElementById("game-rule");
+    const question = document.getElementById("question");
+    const nextBtn = document.getElementById("next-btn");
+    const backBtn = document.getElementById("back-btn");
+    const drawCard = document.getElementById("draw-card");
+
+    function shuffle(list) {
+      const array = list.slice();
+      for (let i = array.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const temp = array[i];
+        array[i] = array[j];
+        array[j] = temp;
+      }
+      return array;
+    }
+
+    function getDeck(game) {
+      if (!state.decks[game.id] || state.decks[game.id].length === 0) {
+        state.decks[game.id] = shuffle(game.questions);
+      }
+      return state.decks[game.id];
+    }
+
+    function drawNext() {
+      if (!state.activeGame) return;
+      const deck = getDeck(state.activeGame);
+      const next = deck.shift();
+      drawCard.classList.add("fade");
+      window.setTimeout(() => {
+        question.textContent = next;
+        drawCard.classList.remove("fade");
+      }, 150);
+    }
+
+    function openGame(game) {
+      state.activeGame = game;
+      gameTitle.textContent = game.title;
+      gameDesc.textContent = game.desc;
+      gameRule.textContent = game.rule;
+      nextBtn.textContent = game.button;
+      question.textContent = "点击下方按钮开始";
+      menuScreen.classList.remove("active");
+      gameScreen.classList.add("active");
+      drawNext();
+    }
+
+    function goHome() {
+      gameScreen.classList.remove("active");
+      menuScreen.classList.add("active");
+      state.activeGame = null;
+    }
+
+    function renderMenu() {
+      games.forEach((game) => {
+        const button = document.createElement("button");
+        button.className = "game-card";
+        button.type = "button";
+        button.innerHTML = `
+          <span class="game-icon">${game.icon}</span>
+          <h2>${game.title}</h2>
+          <p>${game.desc}</p>
+        `;
+        button.addEventListener("click", () => openGame(game));
+        gameMenu.appendChild(button);
+      });
+    }
+
+    nextBtn.addEventListener("click", drawNext);
+    backBtn.addEventListener("click", goHome);
+    renderMenu();
+  </script>
+</body>
+</html>

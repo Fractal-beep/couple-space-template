@@ -10,20 +10,21 @@ export const metadata: Metadata = {
   applicationName: clientConfig.appName,
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
     title: clientConfig.appName,
   },
   icons: {
+    shortcut: [{ url: "/icons/white-icon-192.png", sizes: "192x192", type: "image/png" }],
     icon: [
-      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icons/white-icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/white-icon-512.png", sizes: "512x512", type: "image/png" },
     ],
-    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    apple: [{ url: "/icons/white-apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   other: {
     "mobile-web-app-capable": "yes",
     "apple-mobile-web-app-capable": "yes",
-    "apple-mobile-web-app-status-bar-style": "black-translucent",
+    "apple-mobile-web-app-status-bar-style": "default",
     "apple-mobile-web-app-title": clientConfig.appName,
   },
 };
@@ -33,7 +34,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   viewportFit: "cover",
-  themeColor: "#ff9db7",
+  themeColor: "#fff7fa",
 };
 
 export default function RootLayout({

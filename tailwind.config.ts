@@ -9,8 +9,8 @@ const config: Config = {
         roseMilk: "#fff4f8",
       },
       boxShadow: {
-        card: "0 10px 28px rgba(120, 64, 84, 0.10)",
-        soft: "0 12px 30px rgba(255, 127, 161, 0.26)",
+        card: "0 18px 42px rgba(118, 72, 88, 0.12)",
+        soft: "0 18px 38px rgba(238, 117, 153, 0.24)",
       },
     },
   },

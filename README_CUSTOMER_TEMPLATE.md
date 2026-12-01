@@ -1,46 +1,100 @@
-# 情侣空间客户模板
+# 情侣 App 客户模板
 
-这是一份可公开分享的客户模板，人物使用“小明 / 小红”，应用名称为“小红空间”。使用说明与数据隐私说明见 `README.md`，Supabase 同步默认关闭。
+这是可以发给客户的完整模板版本，已移除相册页面和相册入口。
 
-## 客户信息修改入口
+## 修改客户信息
 
-主要修改这个文件：
+优先修改这个文件：
 
 ```txt
 config/client.config.ts
 ```
 
-常改字段：
+常用字段：
 
-- `appName`：安装到手机桌面时显示的 App 名
-- `appTitle`：网页标题
-- `girlName` / `boyName`：两个人的名字
-- `anniversaryDate`：恋爱开始日期，格式 `YYYY-MM-DD`，不填则首页显示“恋爱待设置”
-- `customMessage`：顶部文案
-- `weatherLocation`：可选备用城市和坐标，坐标默认为 `null`，不预设具体地点
-- `sync.roomCode`：双人同步房间码，默认为空；未来开启同步时由使用者自行设置
-- `pet.name`：桌宠/小猫名称预留配置
-- `defaults.todos` / `defaults.habits` / `defaults.wishes`：默认待办、习惯、小心愿
+```ts
+appName: "情侣空间",
+appTitle: "小明的专属空间",
+girlName: "小明",
+boyName: "小红",
+anniversaryDate: "",
+customMessage: "今天也要好好爱你",
+```
 
-## 默认关闭的功能
+## 修改房间码
 
-- 相册：已从模板中移除
-- 云同步：`sync.enabled` 默认为 `false`
-- 主题切换：`features.showThemeSwitcher` 默认为 `false`
+```ts
+sync: {
+  enabled: false,
+  supabaseUrl: "",
+  supabaseAnonKey: "",
+  roomCode: "",
+}
+```
 
-## 本地运行
+说明：
+
+- `enabled: false`：不用 Supabase，网站可以直接部署，本机 localStorage 保存数据。
+- `enabled: true`：配置自己的 Supabase 项目、访问规则和房间码后可使用双人同步和联机小游戏。
+- 只使用客户端公开密钥。服务端密钥不能放在网页配置中。房间码不能代替身份验证和访问控制。
+
+## 修改背景图
+
+把新图片放进 `public/`，然后改：
+
+```ts
+assets: {
+  backgrounds: {
+    home: "/background.png",
+    weather: "/bg-weather.png",
+    period: "/bg-period.png",
+    tasks: "/bg-habits.png",
+    todos: "/bg-todos.png",
+    anniversary: "/bg-anniversary-custom.jpg",
+    map: "/bg-weather.png",
+  },
+}
+```
+
+## 修改桌宠
+
+```ts
+pet: {
+  enabled: true,
+  name: "小猫",
+  color: "#fff3e8",
+  floatingDefault: false,
+}
+```
+
+说明：
+
+- `enabled: false`：不显示桌宠入口和全局浮标。
+- `name`：桌宠名字。
+- `color`：共同桌宠页面背景色。
+- `floatingDefault: false`：默认把浮标藏到右侧边缘。
+
+## 已移除
+
+- 相册页面
+- 首页相册入口
+- 真实 Supabase 密钥
+
+## 运行
 
 ```bash
 npm install
 npm run dev
 ```
 
-然后打开终端显示的本地地址。
-
-## 生成可部署静态包
+## 构建部署
 
 ```bash
 npm run build
 ```
 
-构建后会生成 `out/`，可以直接上传到 Netlify。
+Netlify 发布目录：
+
+```txt
+out
+```

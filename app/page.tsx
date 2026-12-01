@@ -1,13 +1,14 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { AppTheme, clientConfig } from "@/config/client.config";
+import { createRoom, RoomMessage } from "./transport";
 
 // ─────────────────────────────────────────────
 // Types
 // ─────────────────────────────────────────────
 
-type TabId = "home" | "weather" | "period" | "care" | "more" | "habits" | "todos" | "mood" | "anniversary" | "wishes" | "map";
+type TabId = "home" | "weather" | "period" | "care" | "more" | "tasks" | "games" | "pet" | "mood" | "anniversary" | "wishes" | "map";
 
 type Todo = {
   id: string;
@@ -110,6 +111,24 @@ type LocationPoint = {
   updatedAt: string;
 };
 
+type PetState = {
+  name: string;
+  appearance: "emoji" | "image";
+  emoji: string;
+  imageDataUrl?: string;
+  color: string;
+  x: number;
+  y: number;
+  docked?: false | "left" | "right";
+  motion: "idle" | "feed" | "play" | "pat" | "clean";
+  hunger: number;
+  happiness: number;
+  clean: number;
+  energy: number;
+  lastAction: string;
+  updatedAt: string;
+};
+
 type SharedState = {
   todos: Todo[];
   habitItems: HabitItem[];
@@ -119,6 +138,8 @@ type SharedState = {
   anniversaries: Anniversary[];
   wishes: Wish[];
   notes: LoveNote[];
+  locations: Record<string, LocationPoint>;
+  pet: PetState;
 };
 
 type SyncStatus = "local" | "loading" | "ready" | "saving" | "error";
@@ -129,6 +150,23 @@ const THEME_OPTIONS: Array<{ id: AppTheme; label: string; icon: string }> = [
   { id: "korean", label: "韩系", icon: "🫧" },
   { id: "minimal", label: "极简", icon: "◇" },
 ];
+
+const DEFAULT_PET_STATE: PetState = {
+  name: clientConfig.pet.name,
+  appearance: "emoji",
+  emoji: "🐱",
+  color: clientConfig.pet.color,
+  x: 50,
+  y: 54,
+  docked: clientConfig.pet.floatingDefault ? false : "right",
+  motion: "idle",
+  hunger: 76,
+  happiness: 82,
+  clean: 88,
+  energy: 70,
+  lastAction: "一只暹罗小猫正在等你们陪它玩",
+  updatedAt: new Date().toISOString(),
+};
 
 // ─────────────────────────────────────────────
 // Constants
@@ -142,7 +180,7 @@ const tabs: Array<{ id: TabId; icon: string; label: string }> = [
   { id: "more",        icon: "☰", label: "更多"   },
 ];
 
-const MORE_TAB_IDS: TabId[] = ["habits", "todos", "mood", "anniversary", "wishes", "map"];
+const MORE_TAB_IDS: TabId[] = ["tasks", "games", "pet", "mood", "anniversary", "wishes", "map"];
 
 const MOOD_OPTIONS = [
   { emoji: "🥰", label: "甜蜜" },
@@ -193,8 +231,8 @@ const PRESET_PERIOD: PeriodState = {
 };
 
 const defaultWeather: WeatherData = {
-  city: clientConfig.weatherLocation.city, icon: "📍", temp: 0, condition: "定位中",
-  feelsLike: 0, humidity: 0, wind: "定位中",
+  city: "等待定位", icon: "📍", temp: 0, condition: "请允许定位",
+  feelsLike: 0, humidity: 0, wind: "实时定位",
   forecast: [
     { day: "今天", icon: "📍", low: 0, high: 0 },
     { day: "明天", icon: "📍", low: 0, high: 0 },
@@ -256,7 +294,6 @@ function getGreeting() {
 }
 
 function getLoveDays(startDate: string) {
-  if (!startDate) return 0;
   const start = new Date(`${startDate}T00:00:00`);
   if (Number.isNaN(start.getTime())) return 0;
   const today = new Date(); today.setHours(0,0,0,0);
@@ -389,7 +426,7 @@ function normalizeRoomCode(value: string) {
 }
 
 function getDeviceId() {
-  const key = "couple-final-template:device-id";
+  const key = "customer-couple-template:device-id";
   const existing = localStorage.getItem(key);
   if (existing) return existing;
   const next = `device-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -423,11 +460,44 @@ function createSharedState(
   anniversaries: Anniversary[],
   wishes: Wish[],
   notes: LoveNote[],
+  locations: Record<string, LocationPoint> = {},
+  pet: PetState = DEFAULT_PET_STATE,
 ): SharedState {
-  return { todos, habitItems, habitsByDate, moodEntries, dailyStatuses, anniversaries, wishes, notes };
+  return { todos, habitItems, habitsByDate, moodEntries, dailyStatuses, anniversaries, wishes, notes, locations, pet };
+}
+
+function normalizePetState(data?: Partial<PetState> | null): PetState {
+  return {
+    ...DEFAULT_PET_STATE,
+    ...(data && typeof data === "object" ? data : {}),
+    name: DEFAULT_PET_STATE.name,
+    appearance: DEFAULT_PET_STATE.appearance,
+    emoji: DEFAULT_PET_STATE.emoji,
+    imageDataUrl: undefined,
+    color: DEFAULT_PET_STATE.color,
+    docked: data?.docked === "left" || data?.docked === "right" ? data.docked : false,
+  };
 }
 
 function normalizeSharedState(data?: Partial<SharedState> | null): SharedState {
+  const locations: Record<string, LocationPoint> = {};
+  if (data?.locations && typeof data.locations === "object") {
+    Object.entries(data.locations).forEach(([id, point]) => {
+      if (!point || typeof point !== "object") return;
+      const candidate = point as Partial<LocationPoint>;
+      const latitude = Number(candidate.latitude);
+      const longitude = Number(candidate.longitude);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+      locations[id] = {
+        deviceId: String(candidate.deviceId || id),
+        label: String(candidate.label || "对方"),
+        latitude,
+        longitude,
+        updatedAt: String(candidate.updatedAt || new Date().toISOString()),
+      };
+    });
+  }
+
   return {
     todos: Array.isArray(data?.todos) ? data.todos : initialTodos,
     habitItems: Array.isArray(data?.habitItems) ? data.habitItems : DEFAULT_HABIT_ITEMS,
@@ -437,6 +507,8 @@ function normalizeSharedState(data?: Partial<SharedState> | null): SharedState {
     anniversaries: Array.isArray(data?.anniversaries) ? data.anniversaries : DEFAULT_ANNIVERSARIES,
     wishes: Array.isArray(data?.wishes) ? data.wishes : DEFAULT_WISHES,
     notes: Array.isArray(data?.notes) ? data.notes : [],
+    locations,
+    pet: normalizePetState(data?.pet),
   };
 }
 
@@ -471,39 +543,23 @@ async function saveSharedState(roomCode: string, data: SharedState) {
 }
 
 async function fetchCoupleLocations(roomCode: string): Promise<LocationPoint[]> {
-  const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/couple_locations?room_code=eq.${encodeURIComponent(roomCode)}&select=device_id,label,latitude,longitude,updated_at&order=updated_at.desc&limit=10`,
-    { headers: { ...syncHeaders, "Content-Type": "application/json" } },
-  );
-  if (!res.ok) throw new Error("fetch locations failed");
-  const rows = await res.json();
-  return (Array.isArray(rows) ? rows : []).map((row) => ({
-    deviceId: String(row.device_id),
-    label: String(row.label || "对方"),
-    latitude: Number(row.latitude),
-    longitude: Number(row.longitude),
-    updatedAt: String(row.updated_at),
-  })).filter((point) => Number.isFinite(point.latitude) && Number.isFinite(point.longitude));
+  const { state } = await fetchSharedState(roomCode);
+  const fixedSlotPrefix = `location-${roomCode}-`;
+  return Object.values(state?.locations ?? {})
+    .filter((point) => point.deviceId.startsWith(fixedSlotPrefix))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 async function saveCoupleLocation(roomCode: string, point: LocationPoint) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/couple_locations`, {
-    method: "POST",
-    headers: {
-      ...syncHeaders,
-      "Content-Type": "application/json",
-      Prefer: "resolution=merge-duplicates,return=minimal",
+  const { state } = await fetchSharedState(roomCode);
+  const nextState = state ?? createSharedState(initialTodos, DEFAULT_HABIT_ITEMS, {}, [], [], DEFAULT_ANNIVERSARIES, DEFAULT_WISHES, []);
+  await saveSharedState(roomCode, {
+    ...nextState,
+    locations: {
+      ...(nextState.locations ?? {}),
+      [point.deviceId]: point,
     },
-    body: JSON.stringify({
-      room_code: roomCode,
-      device_id: point.deviceId,
-      label: point.label,
-      latitude: point.latitude,
-      longitude: point.longitude,
-      updated_at: point.updatedAt,
-    }),
   });
-  if (!res.ok) throw new Error("save location failed");
 }
 
 function getWeatherReminders(weather: WeatherData): Array<{ emoji: string; text: string }> {
@@ -644,9 +700,9 @@ function CatMark({ className = "" }: { className?: string }) {
   );
 }
 
-function SectionCard({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+function SectionCard({ children, className = "", style }: { children: React.ReactNode; className?: string; style?: React.CSSProperties }) {
   return (
-    <section className={`on-bg-card rounded-[24px] p-5 shadow-card ring-1 ring-pink-100/60 ${className}`}>
+    <section className={`ins-card on-bg-card rounded-[26px] p-5 ${className}`} style={style}>
       {children}
     </section>
   );
@@ -677,14 +733,14 @@ function SyncRoomCard({ roomCode, status, message, onChangeRoom }: {
   }
 
   return (
-    <section className="relative mb-4 rounded-[18px] bg-white/70 px-4 py-3 shadow-card ring-1 ring-pink-100/70 backdrop-blur-md">
+    <section className="ins-card relative mb-4 rounded-[22px] px-4 py-3">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-extrabold text-berry">💞 双人同步房间</p>
+          <p className="text-sm font-extrabold text-berry">双人同步房间</p>
           <p className="mt-0.5 truncate text-xs font-semibold text-[#b78597]">{message}</p>
         </div>
         <button
-          className={`flex-shrink-0 rounded-full px-3 py-1 text-xs font-bold ${status === "error" ? "bg-[#fff1bf] text-[#a27723]" : "bg-[#fff1f6] text-[#e66086]"}`}
+          className={`ins-chip flex-shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${status === "error" ? "text-[#a27723]" : "text-[#e66086]"}`}
           onClick={() => setEditing((v) => !v)}
           type="button"
         >
@@ -694,12 +750,12 @@ function SyncRoomCard({ roomCode, status, message, onChangeRoom }: {
       {editing && (
         <form className="mt-3 flex gap-2" onSubmit={saveRoom}>
           <input
-            className="min-w-0 flex-1 rounded-2xl border border-pink-100 bg-[#fff8fa] px-4 py-2 text-sm font-bold uppercase outline-none focus:border-[#ff7fa1]"
+            className="min-w-0 flex-1 rounded-2xl border border-pink-100 bg-white/80 px-4 py-2 text-sm font-bold uppercase outline-none focus:border-[#ff7fa1]"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             placeholder="输入你们的房间码"
           />
-          <button className="rounded-2xl bg-[#ff7fa1] px-4 text-sm font-extrabold text-white" type="submit">
+          <button className="rounded-2xl bg-[#ee7599] px-4 text-sm font-extrabold text-white shadow-soft" type="submit">
             保存
           </button>
         </form>
@@ -717,7 +773,7 @@ function useSweetWord() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const cacheKey = `couple-final-template:sweet:${todayKey()}`;
+    const cacheKey = `customer-couple-template:sweet:${todayKey()}`;
     const cached = localStorage.getItem(cacheKey);
     if (cached) { setWord(cached); setLoading(false); return; }
     const text = SWEET_WORDS_FALLBACK[Math.floor(Math.random() * SWEET_WORDS_FALLBACK.length)];
@@ -756,6 +812,7 @@ export default function Home() {
   const [anniversaries, setAnniversaries] = useState<Anniversary[]>(DEFAULT_ANNIVERSARIES);
   const [wishes, setWishes] = useState<Wish[]>(DEFAULT_WISHES);
   const [notes, setNotes] = useState<LoveNote[]>([]);
+  const [pet, setPet] = useState<PetState>(DEFAULT_PET_STATE);
   const [theme, setTheme] = useState<AppTheme>(clientConfig.theme);
   const [deviceId, setDeviceId] = useState("");
   const [myLocation, setMyLocation] = useState<LocationPoint | null>(null);
@@ -763,6 +820,7 @@ export default function Home() {
   const [sharedReady, setSharedReady] = useState(false);
   const applyingRemoteRef = useRef(false);
   const lastRemoteUpdatedAtRef = useRef<string | null>(null);
+  const locationsRef = useRef<Record<string, LocationPoint>>({});
 
   const { word: sweetWord, loading: sweetLoading } = useSweetWord();
 
@@ -787,45 +845,48 @@ export default function Home() {
 
   // Load
   useEffect(() => {
-    const savedHabitsByDate = loadJson<Record<string, Record<string, boolean>>>("couple-final-template:habits-by-date", {});
-    const todayHabits = savedHabitsByDate[dayKey] ?? loadJson(`couple-final-template:habits:${dayKey}`, {});
-    setRoomCode(normalizeRoomCode(loadJson("couple-final-template:sync-room", DEFAULT_ROOM_CODE)));
+    const savedHabitsByDate = loadJson<Record<string, Record<string, boolean>>>("customer-couple-template:habits-by-date", {});
+    const todayHabits = savedHabitsByDate[dayKey] ?? loadJson(`customer-couple-template:habits:${dayKey}`, {});
+    setRoomCode(normalizeRoomCode(loadJson("customer-couple-template:sync-room", DEFAULT_ROOM_CODE)));
     setHabitsByDate({ ...savedHabitsByDate, [dayKey]: todayHabits });
     setHabits(todayHabits);
-    setTodos(loadJson("couple-final-template:todos", initialTodos));
-    setPeriod(loadJson("couple-final-template:period", PRESET_PERIOD));
-    setHabitItems(loadJson("couple-final-template:habit-items", DEFAULT_HABIT_ITEMS));
-    setLoveStartDate(loadJson("couple-final-template:love-start", DEFAULT_LOVE_START_DATE));
-    setMoodEntries(loadJson("couple-final-template:mood-entries", []));
-    setDailyStatuses(loadJson("couple-final-template:daily-statuses", []));
-    setAnniversaries(loadJson("couple-final-template:anniversaries", DEFAULT_ANNIVERSARIES));
-    setWishes(loadJson("couple-final-template:wishes", DEFAULT_WISHES));
-    setNotes(loadJson("couple-final-template:notes", []));
+    setTodos(loadJson("customer-couple-template:todos", initialTodos));
+    setPeriod(loadJson("customer-couple-template:period", PRESET_PERIOD));
+    setHabitItems(loadJson("customer-couple-template:habit-items", DEFAULT_HABIT_ITEMS));
+    setLoveStartDate(loadJson("customer-couple-template:love-start", DEFAULT_LOVE_START_DATE));
+    setMoodEntries(loadJson("customer-couple-template:mood-entries", []));
+    setDailyStatuses(loadJson("customer-couple-template:daily-statuses", []));
+    setAnniversaries(loadJson("customer-couple-template:anniversaries", DEFAULT_ANNIVERSARIES));
+    setWishes(loadJson("customer-couple-template:wishes", DEFAULT_WISHES));
+    setNotes(loadJson("customer-couple-template:notes", []));
+    setPet(normalizePetState(loadJson("customer-couple-template:pet", DEFAULT_PET_STATE)));
     setDeviceId(getDeviceId());
-    setMyLocation(loadJson<LocationPoint | null>("couple-final-template:my-location", null));
-    const savedTheme = localStorage.getItem("couple-final-template:theme");
+    setMyLocation(loadJson<LocationPoint | null>("customer-couple-template:my-location", null));
+    const savedTheme = localStorage.getItem("customer-couple-template:theme");
     if (savedTheme && isAppTheme(savedTheme)) setTheme(savedTheme);
     setMounted(true);
   }, [dayKey]);
 
   // Persist
-  useEffect(() => { if (!mounted) return; localStorage.setItem(`couple-final-template:habits:${dayKey}`, JSON.stringify(habits)); }, [dayKey, habits, mounted]);
-  useEffect(() => { if (!mounted) return; localStorage.setItem("couple-final-template:sync-room", JSON.stringify(roomCode)); }, [mounted, roomCode]);
-  useEffect(() => { if (!mounted) return; localStorage.setItem("couple-final-template:habits-by-date", JSON.stringify(habitsByDate)); }, [habitsByDate, mounted]);
-  useEffect(() => { if (!mounted) return; localStorage.setItem("couple-final-template:todos", JSON.stringify(todos)); }, [mounted, todos]);
-  useEffect(() => { if (!mounted) return; localStorage.setItem("couple-final-template:period", JSON.stringify(period)); }, [mounted, period]);
-  useEffect(() => { if (!mounted) return; localStorage.setItem("couple-final-template:habit-items", JSON.stringify(habitItems)); }, [mounted, habitItems]);
-  useEffect(() => { if (!mounted) return; localStorage.setItem("couple-final-template:love-start", JSON.stringify(loveStartDate)); }, [mounted, loveStartDate]);
-  useEffect(() => { if (!mounted) return; localStorage.setItem("couple-final-template:mood-entries", JSON.stringify(moodEntries)); }, [mounted, moodEntries]);
-  useEffect(() => { if (!mounted) return; localStorage.setItem("couple-final-template:daily-statuses", JSON.stringify(dailyStatuses)); }, [dailyStatuses, mounted]);
-  useEffect(() => { if (!mounted) return; localStorage.setItem("couple-final-template:anniversaries", JSON.stringify(anniversaries)); }, [mounted, anniversaries]);
-  useEffect(() => { if (!mounted) return; localStorage.setItem("couple-final-template:wishes", JSON.stringify(wishes)); }, [mounted, wishes]);
-  useEffect(() => { if (!mounted) return; localStorage.setItem("couple-final-template:notes", JSON.stringify(notes)); }, [mounted, notes]);
-  useEffect(() => { if (!mounted) return; localStorage.setItem("couple-final-template:theme", theme); }, [mounted, theme]);
-  useEffect(() => { if (!mounted) return; if (myLocation) localStorage.setItem("couple-final-template:my-location", JSON.stringify(myLocation)); }, [mounted, myLocation]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem(`customer-couple-template:habits:${dayKey}`, JSON.stringify(habits)); }, [dayKey, habits, mounted]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:sync-room", JSON.stringify(roomCode)); }, [mounted, roomCode]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:habits-by-date", JSON.stringify(habitsByDate)); }, [habitsByDate, mounted]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:todos", JSON.stringify(todos)); }, [mounted, todos]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:period", JSON.stringify(period)); }, [mounted, period]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:habit-items", JSON.stringify(habitItems)); }, [mounted, habitItems]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:love-start", JSON.stringify(loveStartDate)); }, [mounted, loveStartDate]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:mood-entries", JSON.stringify(moodEntries)); }, [mounted, moodEntries]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:daily-statuses", JSON.stringify(dailyStatuses)); }, [dailyStatuses, mounted]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:anniversaries", JSON.stringify(anniversaries)); }, [mounted, anniversaries]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:wishes", JSON.stringify(wishes)); }, [mounted, wishes]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:notes", JSON.stringify(notes)); }, [mounted, notes]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:pet", JSON.stringify(pet)); }, [mounted, pet]);
+  useEffect(() => { if (!mounted) return; localStorage.setItem("customer-couple-template:theme", theme); }, [mounted, theme]);
+  useEffect(() => { if (!mounted) return; if (myLocation) localStorage.setItem("customer-couple-template:my-location", JSON.stringify(myLocation)); }, [mounted, myLocation]);
 
   function applySharedState(state: SharedState) {
     applyingRemoteRef.current = true;
+    locationsRef.current = state.locations ?? {};
     setTodos(state.todos);
     setHabitItems(state.habitItems);
     setHabitsByDate(state.habitsByDate);
@@ -835,6 +896,10 @@ export default function Home() {
     setAnniversaries(state.anniversaries);
     setWishes(state.wishes);
     setNotes(state.notes);
+    setPet(state.pet);
+    if (deviceId) {
+      setPartnerLocation(Object.values(state.locations ?? {}).find((point) => point.deviceId !== deviceId) ?? null);
+    }
     window.setTimeout(() => { applyingRemoteRef.current = false; }, 0);
   }
 
@@ -852,7 +917,7 @@ export default function Home() {
           lastRemoteUpdatedAtRef.current = updatedAt;
           applySharedState(state);
         } else {
-          const next = createSharedState(todos, habitItems, habitsByDate, moodEntries, dailyStatuses, anniversaries, wishes, notes);
+          const next = createSharedState(todos, habitItems, habitsByDate, moodEntries, dailyStatuses, anniversaries, wishes, notes, locationsRef.current, pet);
           lastRemoteUpdatedAtRef.current = await saveSharedState(roomCode, next) ?? new Date().toISOString();
         }
         if (cancelled) return;
@@ -872,7 +937,7 @@ export default function Home() {
   useEffect(() => {
     if (!clientConfig.sync.enabled) return;
     if (!mounted || !sharedReady || applyingRemoteRef.current) return;
-    const state = createSharedState(todos, habitItems, habitsByDate, moodEntries, dailyStatuses, anniversaries, wishes, notes);
+    const state = createSharedState(todos, habitItems, habitsByDate, moodEntries, dailyStatuses, anniversaries, wishes, notes, locationsRef.current, pet);
     const timer = window.setTimeout(() => {
       setSyncStatus("saving");
       setSyncMessage("正在同步");
@@ -888,7 +953,7 @@ export default function Home() {
         });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [anniversaries, dailyStatuses, habitItems, habitsByDate, moodEntries, mounted, notes, roomCode, sharedReady, todos, wishes]);
+  }, [anniversaries, dailyStatuses, habitItems, habitsByDate, moodEntries, mounted, notes, pet, roomCode, sharedReady, todos, wishes]);
 
   useEffect(() => {
     if (!clientConfig.sync.enabled) return;
@@ -916,24 +981,9 @@ export default function Home() {
   useEffect(() => {
     if (!clientConfig.sync.enabled) return;
     if (!mounted || !roomCode || !myLocation) return;
+    locationsRef.current = { ...locationsRef.current, [myLocation.deviceId]: myLocation };
     saveCoupleLocation(roomCode, myLocation).catch(() => undefined);
   }, [mounted, myLocation, roomCode]);
-
-  useEffect(() => {
-    if (!clientConfig.sync.enabled) return;
-    if (!mounted || !roomCode || !deviceId) return;
-    const load = () => {
-      fetchCoupleLocations(roomCode)
-        .then((points) => {
-          const other = points.find((point) => point.deviceId !== deviceId) ?? null;
-          setPartnerLocation(other);
-        })
-        .catch(() => undefined);
-    };
-    load();
-    const timer = window.setInterval(load, 10000);
-    return () => window.clearInterval(timer);
-  }, [deviceId, mounted, roomCode]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -942,7 +992,6 @@ export default function Home() {
   // Fetch weather with real location
   useEffect(() => {
     const controller = new AbortController();
-    let cancelled = false;
 
     function fetchWeather(
       lat: number,
@@ -950,7 +999,6 @@ export default function Home() {
       city: string,
       source: WeatherData["source"],
     ) {
-      if (cancelled) return;
       const params = new URLSearchParams({
         latitude: lat.toFixed(2),
         longitude: lon.toFixed(2),
@@ -965,30 +1013,18 @@ export default function Home() {
         .catch((e) => { if (e instanceof DOMException && e.name === "AbortError") return; setWeatherData(defaultWeather); setWeatherStatus("error"); });
     }
 
-    function useFallbackWeather() {
-      if (cancelled) return;
-      const { latitude, longitude } = DEFAULT_WEATHER_COORDS;
-      if (typeof latitude === "number" && typeof longitude === "number") {
-        fetchWeather(latitude, longitude, clientConfig.weatherLocation.city, `${clientConfig.weatherLocation.city}天气`);
-      } else {
-        setWeatherStatus("error");
-      }
-    }
-
     if ("geolocation" in navigator) {
       navigator.geolocation.getCurrentPosition(
         (pos) => fetchWeather(pos.coords.latitude, pos.coords.longitude, "当前位置", "定位天气"),
-        useFallbackWeather,
-        { enableHighAccuracy: true, maximumAge: 10 * 60 * 1000, timeout: 8000 },
+        () => { setWeatherData(defaultWeather); setWeatherStatus("error"); },
+        { enableHighAccuracy: false, maximumAge: 10 * 60 * 1000, timeout: 8000 },
       );
     } else {
-      useFallbackWeather();
+      setWeatherData(defaultWeather);
+      setWeatherStatus("error");
     }
 
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
+    return () => controller.abort();
   }, []);
 
   // Handlers
@@ -1035,7 +1071,7 @@ export default function Home() {
   function deleteNote(id: string) { setNotes((c) => c.filter((n) => n.id !== id)); }
   function clearLocalData() {
     Object.keys(window.localStorage)
-      .filter((key) => key.startsWith("couple-final-template:"))
+      .filter((key) => key.startsWith("customer-couple-template:"))
       .forEach((key) => window.localStorage.removeItem(key));
     window.location.reload();
   }
@@ -1045,7 +1081,7 @@ export default function Home() {
     activeTab === "weather" ? "tab-bg-weather" :
     activeTab === "period" ? "tab-bg-period" :
     activeTab === "more" ? "tab-bg-more" :
-    activeTab === "habits" ? "tab-bg-habits" :
+    activeTab === "tasks" ? "tab-bg-tasks" :
     activeTab === "mood" ? "tab-bg-mood" :
     activeTab === "care" ? "tab-bg-care" :
     activeTab === "anniversary" ? "tab-bg-anniversary" :
@@ -1060,71 +1096,109 @@ export default function Home() {
     .sort((a, b) => a.daysLeft - b.daysLeft);
 
   const cards = [
-    { icon: weatherData.icon, label: "今日天气", value: weatherStatus === "loading" ? "定位中" : weatherStatus === "error" ? "未获取天气" : `${weatherData.temp}° ${weatherData.condition}`, tab: "weather" as const, tint: "from-white to-[#fff5f8]" },
+    { icon: weatherData.icon, label: "今日天气", value: weatherStatus === "loading" ? "定位中" : weatherStatus === "error" ? "等待定位" : `${weatherData.temp}° ${weatherData.condition}`, tab: "weather" as const, tint: "from-white to-[#fff5f8]" },
     { icon: "🗓️", label: "下次经期", value: nextPeriod ? `${formatDate(nextPeriod.date)} · ${nextPeriod.daysLeft === 0 ? "今天" : nextPeriod.daysLeft + "天后"}` : "暂无数据", tab: "period" as const, tint: "from-white to-[#fff2f7]" },
-    { icon: "💪", label: "今日打卡", value: `${completedHabits}/${habitItems.length}`, tab: "habits" as const, tint: "from-white to-[#fff5f8]" },
-    { icon: "✅", label: "待办事项", value: `${openTodos} 项`, tab: "todos" as const, tint: "from-white to-[#fff2f7]" },
+    { icon: "✅", label: "今日任务", value: `${completedHabits}/${habitItems.length} 打卡 · ${openTodos} 待办`, tab: "tasks" as const, tint: "from-white to-[#fff5f8]" },
   ];
+  const isHomeTab = activeTab === "home";
+  const hasLoveStartDate = Boolean(loveStartDate);
+  const backgroundImage = (path: string) => path ? `url(${path})` : "none";
+  const backgroundStyle = {
+    "--bg-home-image": backgroundImage(clientConfig.assets.backgrounds.home),
+    "--bg-weather-image": backgroundImage(clientConfig.assets.backgrounds.weather),
+    "--bg-period-image": backgroundImage(clientConfig.assets.backgrounds.period),
+    "--bg-tasks-image": backgroundImage(clientConfig.assets.backgrounds.tasks),
+    "--bg-todos-image": backgroundImage(clientConfig.assets.backgrounds.todos),
+    "--bg-anniversary-image": backgroundImage(clientConfig.assets.backgrounds.anniversary),
+    "--bg-map-image": backgroundImage(clientConfig.assets.backgrounds.map),
+  } as CSSProperties;
 
   return (
-    <main className={`app-viewport app-shell theme-${theme} text-berry`}>
-      <section className="app-viewport app-frame mx-auto w-full max-w-[430px] overflow-hidden shadow-2xl">
+    <main className={`app-viewport app-shell theme-${theme} text-berry`} style={backgroundStyle}>
+      <section className="app-viewport app-frame relative mx-auto w-full max-w-[430px] overflow-hidden shadow-2xl">
 
 
         <div className={`tab-bg relative flex h-full min-h-0 flex-col transition-all duration-500 ${tabBgClass}`}>
-          <div className="app-header relative flex-shrink-0 shadow-soft" style={{paddingTop: "env(safe-area-inset-top)", minHeight: "calc(76px + env(safe-area-inset-top))"}}>
+          <div
+            className={`app-header relative flex-shrink-0 shadow-soft ${isHomeTab ? "" : "app-header-compact"}`}
+            style={{paddingTop: "env(safe-area-inset-top)", minHeight: isHomeTab ? "calc(104px + env(safe-area-inset-top))" : "calc(78px + env(safe-area-inset-top))"}}
+          >
             <div className="absolute inset-0 bow-tile opacity-25" />
-            <div className="relative flex flex-col items-center justify-center py-3 gap-0.5">
-              <p className="text-white/80 text-xs font-semibold tracking-widest">{clientConfig.customMessage}</p>
-              <div className="flex items-center gap-2 text-lg font-bold text-white">
-                <span>🎀</span><span>{loveStartDate ? `恋爱 ${loveDays} 天` : "恋爱待设置"}</span><span>💗</span>
+            {isHomeTab ? (
+              <div className="relative z-10 flex items-center justify-between px-6 py-4">
+                <div>
+                  <p className="text-xs font-semibold tracking-[0.26em] text-white/75">{clientConfig.appTitle}</p>
+                  <div className="mt-2 flex items-end gap-2 text-white">
+                    <span className="text-[30px] font-black leading-none tracking-normal drop-shadow-[0_4px_12px_rgba(104,56,74,0.18)]">
+                      {hasLoveStartDate ? `恋爱 ${loveDays} 天` : "恋爱待设置"}
+                    </span>
+                    <span className="pb-1 text-xl drop-shadow-[0_4px_12px_rgba(104,56,74,0.22)]">💗</span>
+                  </div>
+                  {clientConfig.customMessage !== clientConfig.appTitle && (
+                    <p className="mt-2 max-w-[230px] truncate text-sm font-semibold text-white/78">{clientConfig.customMessage}</p>
+                  )}
+                </div>
+                <div className="grid h-14 w-14 place-items-center rounded-3xl bg-white/25 text-2xl shadow-soft ring-1 ring-white/35 backdrop-blur-md">
+                  🎀
+                </div>
               </div>
-            </div>
-            <div className="app-header-notch absolute -bottom-3 left-1/2 h-6 w-16 -translate-x-1/2 rounded-b-full" />
+            ) : (
+              <div className="compact-header-ornament relative z-10 flex h-full items-center px-5 py-3">
+                <div className="compact-header-card">
+                  <span className="compact-header-dot compact-header-dot-left" />
+                  <span className="compact-header-bow">🎀</span>
+                  <span className="compact-header-glow" />
+                  <span className="compact-header-dot compact-header-dot-right" />
+                </div>
+              </div>
+            )}
+            {isHomeTab && <div className="app-header-notch absolute -bottom-4 left-1/2 h-8 w-24 -translate-x-1/2 rounded-b-full opacity-80" />}
           </div>
 
-          <div className="app-scroll relative flex-1 px-4 pb-6 pt-7">
-            <CatMark className="absolute -right-9 top-6 rotate-6 text-[78px]" />
-            {clientConfig.sync.enabled && (
+          <div className={`app-scroll relative flex-1 px-4 pb-6 ${isHomeTab ? "pt-8" : "pt-0"}`}>
+            <CatMark className="absolute -right-10 top-8 rotate-6 text-[70px]" />
+            {isHomeTab && clientConfig.sync.enabled && (
               <SyncRoomCard roomCode={roomCode} status={syncStatus} message={syncMessage} onChangeRoom={changeRoomCode} />
             )}
             {activeTab === "home" && (
               <HomePanel cards={cards} greeting={getGreeting()} sweetWord={sweetWord} sweetLoading={sweetLoading}
                 onCardClick={setActiveTab} loveStartDate={loveStartDate} onLoveStartChange={setLoveStartDate}
                 todayMood={todayMood} upcomingAnn={upcomingAnn} onGoMood={() => setActiveTab("mood")} onGoAnn={() => setActiveTab("anniversary")}
-                activeTheme={theme} onThemeChange={setTheme} onClearLocalData={clearLocalData} />
+                activeTheme={theme} completedHabits={completedHabits} habitItems={habitItems} habits={habits}
+                onThemeChange={setTheme} onClearLocalData={clearLocalData} onGoTasks={() => setActiveTab("tasks")} todos={todos} />
             )}
             {activeTab === "weather" && <WeatherPanel status={weatherStatus} weather={weatherData} />}
             {activeTab === "period" && <PeriodPanel nextPeriod={nextPeriod} period={period} setPeriod={setPeriod} />}
             {activeTab === "more" && <MorePanel onGo={setActiveTab} />}
-            {activeTab === "habits" && <HabitsPanel completedHabits={completedHabits} habitItems={habitItems} habits={habits} toggleHabit={toggleHabit} addHabitItem={addHabitItem} deleteHabitItem={deleteHabitItem} />}
-            {activeTab === "todos" && <TodosPanel addTodo={addTodo} deleteTodo={deleteTodo} setTodoTag={setTodoTag} setTodoText={setTodoText} todoTag={todoTag} todos={todos} todoText={todoText} toggleTodo={toggleTodo} />}
+            {activeTab === "tasks" && <TasksPanel completedHabits={completedHabits} habitItems={habitItems} habits={habits} toggleHabit={toggleHabit} addHabitItem={addHabitItem} deleteHabitItem={deleteHabitItem} addTodo={addTodo} deleteTodo={deleteTodo} setTodoTag={setTodoTag} setTodoText={setTodoText} todoTag={todoTag} todos={todos} todoText={todoText} toggleTodo={toggleTodo} />}
+            {activeTab === "games" && <GamesPanel coupleId={roomCode} />}
+            {activeTab === "pet" && <PetPanel pet={pet} onChange={setPet} />}
             {activeTab === "mood" && <MoodPanel entries={moodEntries} todayMood={todayMood} onSave={saveMood} dayKey={dayKey} />}
             {activeTab === "care" && <CarePanel advice={careAdvice} currentPhase={currentPhase} dayKey={dayKey} status={todayStatus} todayMood={todayMood} onSaveStatus={saveDailyStatus} />}
             {activeTab === "anniversary" && <AnniversaryPanel anniversaries={anniversaries} onAdd={addAnniversary} onDelete={deleteAnniversary} loveStartDate={loveStartDate} />}
             {activeTab === "wishes" && <WishesPanel wishes={wishes} notes={notes} onAdd={addWish} onDelete={deleteWish} onSend={sendWish} onReset={resetWish} onAddNote={addNote} onDeleteNote={deleteNote} />}
-            {activeTab === "map" && <MapPanel deviceId={deviceId} myLocation={myLocation} partnerLocation={partnerLocation} roomCode={roomCode} setMyLocation={setMyLocation} />}
+            {activeTab === "map" && <MapPanel deviceId={deviceId} myLocation={myLocation} partnerLocation={partnerLocation} roomCode={roomCode} setMyLocation={setMyLocation} setPartnerLocation={setPartnerLocation} />}
           </div>
 
-          <nav className="app-nav relative z-20 flex-shrink-0 border-t shadow-[0_-8px_24px_rgba(120,64,84,0.10)] backdrop-blur-md"
-            style={{paddingBottom: "max(8px, env(safe-area-inset-bottom))"}}>
-            <div className="flex overflow-x-auto hide-scrollbar px-1 pt-1" style={{gap: 0}}>
+          <nav className="relative z-20 flex-shrink-0 px-4 pb-3"
+            style={{paddingBottom: "max(12px, env(safe-area-inset-bottom))"}}>
+            <div className="app-nav flex overflow-x-auto hide-scrollbar rounded-[28px] border px-2 py-2 backdrop-blur-xl" style={{gap: 0}}>
               {tabs.map((tab) => {
                 const isActive = activeTab === tab.id || (tab.id === "more" && MORE_TAB_IDS.includes(activeTab));
 
                 return (
                   <button key={tab.id}
-                    className={`flex flex-1 flex-col items-center justify-center gap-0.5 px-2 py-1.5 min-w-0 rounded-xl text-[10px] font-semibold transition ${isActive ? "text-[#e55f85]" : "text-[#9c7886]"}`}
+                    className={`nav-tab-button flex flex-1 flex-col items-center justify-center gap-0.5 px-2 py-2 min-w-0 rounded-2xl text-[10px] font-semibold transition ${isActive ? "is-active text-[#e55f85]" : "text-[#9c7886]"}`}
                     onClick={() => setActiveTab(tab.id)} type="button">
                     <span className={`text-[22px] leading-none transition-transform ${isActive ? "scale-110" : ""}`}>{tab.icon}</span>
                     <span className={isActive ? "font-extrabold" : ""}>{tab.label}</span>
-                    {isActive && <span className="mt-0.5 block h-0.5 w-4 rounded-full bg-[#ff7fa1]" />}
                   </button>
                 );
               })}
             </div>
           </nav>
         </div>
+        {clientConfig.pet.enabled && <FloatingPet pet={pet} onChange={setPet} onOpen={() => setActiveTab("pet")} />}
       </section>
     </main>
   );
@@ -1134,7 +1208,7 @@ export default function Home() {
 // HomePanel
 // ─────────────────────────────────────────────
 
-function HomePanel({ cards, greeting, sweetWord, sweetLoading, onCardClick, loveStartDate, onLoveStartChange, todayMood, upcomingAnn, onGoMood, onGoAnn, activeTheme, onThemeChange, onClearLocalData }: {
+function HomePanel({ cards, greeting, sweetWord, sweetLoading, onCardClick, loveStartDate, onLoveStartChange, todayMood, upcomingAnn, onGoMood, onGoAnn, activeTheme, completedHabits, habitItems, habits, onThemeChange, onClearLocalData, onGoTasks, todos }: {
   cards: Array<{ icon: string; label: string; value: string; tab: TabId; tint: string }>;
   greeting: string; sweetWord: string; sweetLoading: boolean;
   onCardClick: (tab: TabId) => void;
@@ -1143,23 +1217,46 @@ function HomePanel({ cards, greeting, sweetWord, sweetLoading, onCardClick, love
   upcomingAnn: Array<Anniversary & { daysLeft: number; yearsCount: number | null }>;
   onGoMood: () => void; onGoAnn: () => void;
   activeTheme: AppTheme;
+  completedHabits: number;
+  habitItems: HabitItem[];
+  habits: Record<string, boolean>;
   onThemeChange: (theme: AppTheme) => void;
   onClearLocalData: () => void;
+  onGoTasks: () => void;
+  todos: Todo[];
 }) {
   const [editingDate, setEditingDate] = useState(false);
+  const openTodos = todos.filter((todo) => !todo.completed);
+  const completedTodos = todos.length - openTodos.length;
+  const habitProgress = habitItems.length ? Math.round((completedHabits / habitItems.length) * 100) : 0;
+  const todoProgress = todos.length ? Math.round((completedTodos / todos.length) * 100) : 100;
+  const previewHabits = habitItems.slice(0, 4);
+  const previewTodos = openTodos.slice(0, 3);
 
   return (
     <>
-      <p className="mb-3 text-base font-medium text-[#b78396]">{greeting}</p>
-      {clientConfig.features.showThemeSwitcher && (
-        <ThemePicker activeTheme={activeTheme} onChange={onThemeChange} />
-      )}
+      <ThemePicker activeTheme={activeTheme} onChange={onThemeChange} />
 
-      <section className="home-hero relative overflow-hidden rounded-[26px] px-6 py-9 text-center shadow-soft">
-        <div className="absolute left-1/2 top-3 -translate-x-1/2 text-4xl">🎀</div>
-        <p className="pt-8 text-2xl font-bold leading-relaxed text-white min-h-[72px] flex items-center justify-center">
-          {sweetLoading ? <span className="text-white/70 text-lg animate-pulse">生成中…</span> : sweetWord}
-        </p>
+      <section className="home-hero relative overflow-hidden rounded-[32px] px-6 py-6 text-left shadow-soft">
+        <div className="ins-hero-glow" />
+        <div className="relative flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-white/82">{greeting}</p>
+            <h1 className="mt-2 text-[31px] font-black leading-tight text-white drop-shadow-[0_8px_18px_rgba(104,56,74,0.16)]">今天也要好好爱你</h1>
+            <p className="mt-4 min-h-[54px] text-[16px] font-semibold leading-relaxed text-white/76">
+              {sweetLoading ? <span className="animate-pulse text-white/70">生成中…</span> : sweetWord}
+            </p>
+          </div>
+          <div className="grid h-20 w-20 flex-shrink-0 place-items-center rounded-[28px] bg-white/24 text-4xl ring-1 ring-white/35 backdrop-blur-md">🎀</div>
+        </div>
+        <div className="relative mt-5 flex gap-2">
+          <button className="primary-action-button micro-button rounded-full px-5 py-2.5 text-sm font-extrabold text-white" onClick={onGoMood} type="button">
+            记录心情
+          </button>
+          <button className="secondary-action-button micro-button rounded-full px-5 py-2.5 text-sm font-extrabold text-white" onClick={onGoAnn} type="button">
+            看纪念日
+          </button>
+        </div>
       </section>
 
       <div className="mt-3 flex items-center justify-end">
@@ -1177,22 +1274,37 @@ function HomePanel({ cards, greeting, sweetWord, sweetLoading, onCardClick, love
         </div>
       )}
 
-      <section className="mt-5 grid grid-cols-2 gap-4">
+      <HomeProgressCarousel
+        completedHabits={completedHabits}
+        habitItems={previewHabits}
+        habitProgress={habitProgress}
+        habits={habits}
+        onGoTasks={onGoTasks}
+        openTodos={previewTodos}
+        todoProgress={todoProgress}
+        totalHabits={habitItems.length}
+        totalTodos={todos.length}
+      />
+
+      <section className="mt-6 grid grid-cols-2 gap-4">
         {cards.map((card) => (
           <button key={card.label}
-            className={`theme-card-button min-h-[126px] rounded-[18px] bg-gradient-to-br ${card.tint} px-4 py-5 text-center shadow-card ring-1 ring-pink-100/70 transition active:scale-[0.98]`}
+            className={`theme-card-button interactive-card ins-card min-h-[132px] rounded-[26px] bg-gradient-to-br ${card.tint} px-4 py-5 text-left`}
             onClick={() => onCardClick(card.tab)} type="button">
-            <div className="text-4xl">{card.icon}</div>
-            <div className="mt-3 text-[15px] font-medium text-[#b78597]">{card.label}</div>
-            <div className="mt-1 text-xl font-extrabold text-berry">{card.value}</div>
+            <div className="flex items-center justify-between">
+              <div className="grid h-11 w-11 place-items-center rounded-2xl bg-[#fff0f5] text-2xl ring-1 ring-pink-100">{card.icon}</div>
+              <span className="text-lg font-black text-[#e55f85]">›</span>
+            </div>
+            <div className="mt-4 text-[13px] font-bold text-[#b78597]">{card.label}</div>
+            <div className="mt-1 text-[18px] font-black leading-snug text-berry">{card.value}</div>
           </button>
         ))}
       </section>
 
       {/* 今日心情快捷 */}
       <button onClick={onGoMood} type="button"
-        className="mt-5 w-full rounded-[20px] bg-white/70 px-5 py-4 ring-1 ring-pink-100/60 shadow-card text-left flex items-center gap-4 active:scale-[0.98] transition">
-        <span className="text-4xl">{todayMood ? todayMood.emoji : "💭"}</span>
+        className="interactive-card ins-card mt-6 flex w-full items-center gap-4 rounded-[26px] px-5 py-4 text-left">
+        <span className="grid h-14 w-14 flex-shrink-0 place-items-center rounded-[22px] bg-[#fff0f5] text-3xl ring-1 ring-pink-100">{todayMood ? todayMood.emoji : "💭"}</span>
         <div>
           <p className="text-sm font-bold text-[#b78597]">今日心情</p>
           <p className="mt-0.5 text-base font-extrabold text-berry">
@@ -1204,22 +1316,26 @@ function HomePanel({ cards, greeting, sweetWord, sweetLoading, onCardClick, love
       {/* 近期纪念日 */}
       {upcomingAnn.length > 0 && (
         <button onClick={onGoAnn} type="button"
-          className="mt-4 w-full rounded-[20px] bg-white/70 px-5 py-4 ring-1 ring-pink-100/60 shadow-card text-left active:scale-[0.98] transition">
-          <p className="text-sm font-bold text-[#b78597] mb-2">🎀 近期纪念日</p>
-          {upcomingAnn.slice(0, 2).map((a) => (
-            <div key={a.id} className="flex items-center justify-between py-1">
-              <span className="flex items-center gap-2 text-base font-extrabold text-berry">
-                <span>{a.icon}</span><span>{a.title}</span>
-              </span>
-              <span className="text-sm font-bold text-[#e55f85]">
-                {a.daysLeft === 0 ? "就是今天 🎉" : `还有 ${a.daysLeft} 天`}
-              </span>
+          className="interactive-card ins-card mt-4 w-full rounded-[26px] px-5 py-4 text-left">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-[#b78597]">近期纪念日</p>
+              {upcomingAnn.slice(0, 2).map((a) => (
+                <div key={a.id} className="mt-2 flex items-center gap-2">
+                  <span className="text-lg">{a.icon}</span>
+                  <span className="truncate text-base font-extrabold text-berry">{a.title}</span>
+                  <span className="rounded-full bg-[#fff0f5] px-2 py-0.5 text-xs font-black text-[#e55f85] ring-1 ring-pink-100">
+                    {a.daysLeft === 0 ? "今天" : `${a.daysLeft}天`}
+                  </span>
+                </div>
+              ))}
             </div>
-          ))}
+            <HeartCountdownBadge daysLeft={upcomingAnn[0].daysLeft} />
+          </div>
         </button>
       )}
 
-      <section className="theme-signature relative mt-6 min-h-[180px] overflow-hidden rounded-[28px] bg-white/28">
+      <section className="theme-signature relative mt-6 min-h-[170px] overflow-hidden rounded-[32px] bg-white/28">
         <CatMark className="absolute left-1/2 top-4 -translate-x-1/2 text-[160px]" />
         <div className="absolute bottom-5 left-0 right-0 text-center">
           <div className="theme-signature-title text-2xl font-black text-pink-200/70">Kitty Love</div>
@@ -1230,13 +1346,120 @@ function HomePanel({ cards, greeting, sweetWord, sweetLoading, onCardClick, love
       </section>
 
       <button
-        className="theme-outline-button mt-4 w-full rounded-2xl border border-pink-100 bg-white/70 py-3 text-sm font-extrabold text-[#b78597] shadow-card active:scale-[0.98] transition"
+        className="theme-outline-button ins-card mt-4 w-full rounded-2xl py-3 text-sm font-extrabold text-[#b78597] transition active:scale-[0.98]"
         onClick={onClearLocalData}
         type="button"
       >
         清除本机数据
       </button>
     </>
+  );
+}
+
+function ProgressRing({ value, label }: { value: number; label: string }) {
+  const safeValue = Math.max(0, Math.min(100, value));
+
+  return (
+    <div
+      aria-label={`${label} ${safeValue}%`}
+      className="progress-ring grid h-16 w-16 place-items-center rounded-full"
+      style={{ "--progress": `${safeValue}%` } as React.CSSProperties}
+    >
+      <div className="grid h-11 w-11 place-items-center rounded-full bg-white/92 text-sm font-black text-[#e55f85] shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+        {safeValue}%
+      </div>
+    </div>
+  );
+}
+
+function HomeProgressCarousel({
+  completedHabits,
+  habitItems,
+  habitProgress,
+  habits,
+  onGoTasks,
+  openTodos,
+  todoProgress,
+  totalHabits,
+  totalTodos,
+}: {
+  completedHabits: number;
+  habitItems: HabitItem[];
+  habitProgress: number;
+  habits: Record<string, boolean>;
+  onGoTasks: () => void;
+  openTodos: Todo[];
+  todoProgress: number;
+  totalHabits: number;
+  totalTodos: number;
+}) {
+  return (
+    <section className="mt-6">
+      <div className="mb-3 flex items-center justify-between px-1">
+        <div>
+          <p className="text-xs font-black uppercase tracking-[0.2em] text-[#c49aaa]">Today</p>
+          <h2 className="mt-0.5 text-lg font-black text-berry">今日小进度</h2>
+        </div>
+        <button className="rounded-full bg-white/72 px-3 py-1.5 text-xs font-black text-[#e55f85] shadow-[0_8px_18px_rgba(118,72,88,0.08)] ring-1 ring-white/70" onClick={onGoTasks} type="button">
+          查看全部
+        </button>
+      </div>
+
+      <div className="home-carousel hide-scrollbar -mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2">
+        <button className="home-carousel-card interactive-card ins-card snap-start rounded-[28px] p-4 text-left" onClick={onGoTasks} type="button">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-black text-[#b78597]">习惯打卡</p>
+              <p className="mt-1 text-2xl font-black text-berry">{completedHabits}/{totalHabits || 0}</p>
+            </div>
+            <ProgressRing label="习惯进度" value={habitProgress} />
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {habitItems.map((item) => (
+              <span key={item.id} className={`habit-bubble ${habits[item.id] ? "is-done" : ""}`}>
+                <span>{item.icon}</span>
+                <span>{item.title}</span>
+              </span>
+            ))}
+          </div>
+        </button>
+
+        <button className="home-carousel-card interactive-card ins-card snap-start rounded-[28px] p-4 text-left" onClick={onGoTasks} type="button">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-black text-[#b78597]">待办事项</p>
+              <p className="mt-1 text-2xl font-black text-berry">{openTodos.length} 件待完成</p>
+            </div>
+            <ProgressRing label="待办进度" value={todoProgress} />
+          </div>
+          <div className="mt-4 space-y-2">
+            {openTodos.length ? openTodos.map((todo) => (
+              <div key={todo.id} className="flex items-center gap-2 rounded-2xl bg-white/58 px-3 py-2 ring-1 ring-white/70">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#ff8aa9] shadow-[0_0_0_4px_rgba(255,138,169,0.16)]" />
+                <span className="truncate text-sm font-extrabold text-berry">{todo.title}</span>
+              </div>
+            )) : (
+              <div className="rounded-2xl bg-white/58 px-3 py-3 text-sm font-extrabold text-[#b78597] ring-1 ring-white/70">
+                今天暂时没有待办
+              </div>
+            )}
+          </div>
+          <p className="mt-3 text-xs font-bold text-[#c49aaa]">已完成 {Math.max(totalTodos - openTodos.length, 0)}/{totalTodos}</p>
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function HeartCountdownBadge({ daysLeft }: { daysLeft: number }) {
+  return (
+    <div className="heart-countdown flex-shrink-0">
+      <div className="heart-countdown-core">
+        <span className="text-[11px] font-black text-white/88">{daysLeft === 0 ? "Today" : "还有"}</span>
+        <span className="mt-0.5 text-xl font-black text-white">{daysLeft === 0 ? "今" : daysLeft}</span>
+        <span className="text-[11px] font-black text-white/86">{daysLeft === 0 ? "天" : "天"}</span>
+      </div>
+    </div>
   );
 }
 
@@ -1249,7 +1472,7 @@ function ThemePicker({ activeTheme, onChange }: { activeTheme: AppTheme; onChang
           return (
             <button
               aria-pressed={active}
-              className={`theme-picker-button rounded-2xl px-2 py-2 text-center text-xs font-extrabold transition active:scale-[0.98] ${active ? "is-active" : ""}`}
+              className={`theme-picker-button rounded-2xl px-2 py-2.5 text-center text-xs font-extrabold transition active:scale-[0.98] ${active ? "is-active" : ""}`}
               key={theme.id}
               onClick={() => onChange(theme.id)}
               type="button"
@@ -1269,40 +1492,43 @@ function ThemePicker({ activeTheme, onChange }: { activeTheme: AppTheme; onChang
 // ─────────────────────────────────────────────
 
 function MorePanel({ onGo }: { onGo: (tab: TabId) => void }) {
-  const items: Array<{ tab: TabId; icon: string; title: string; desc: string }> = [
-    { tab: "habits", icon: "💪", title: "习惯打卡", desc: "每天的小目标和完成记录" },
-    { tab: "todos", icon: "✅", title: "待办事项", desc: "想做、要提醒的小事情" },
+  const rawItems: Array<{ tab: TabId; icon: string; title: string; desc: string; enabled?: boolean }> = [
+    { tab: "tasks", icon: "✅", title: "任务中心", desc: "习惯打卡和待办事项" },
+    { tab: "games", icon: "🎮", title: "情侣小游戏", desc: "问答、任务和默契挑战" },
+    { tab: "pet", icon: "🐾", title: "共同桌宠", desc: "一起喂养和互动解闷", enabled: clientConfig.pet.enabled },
     { tab: "mood", icon: "💭", title: "心情日记", desc: "记录今天的情绪和备注" },
     { tab: "anniversary", icon: "🎀", title: "纪念日", desc: "恋爱日期和重要日子" },
     { tab: "wishes", icon: "🍑", title: "心愿小纸条", desc: "愿望、留言和悄悄话" },
     { tab: "map", icon: "📍", title: "两人地图", desc: "本机位置和距离预留" },
   ];
+  const items = rawItems.filter((item) => item.enabled !== false);
 
   return (
     <div className="space-y-4">
-      <SectionCard className="p-5">
+      <SectionCard className="relative overflow-hidden p-5">
+        <CatMark className="absolute -right-8 -top-2 text-[96px]" />
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#c49aaa]">More</p>
             <h2 className="mt-1 text-2xl font-black text-berry">更多功能</h2>
+            <p className="mt-1 text-sm font-semibold text-[#b78597]">地图、纪念日、日记和桌宠都在这里</p>
           </div>
-          <span className="rounded-2xl bg-[#fff2f7] px-3 py-2 text-2xl ring-1 ring-pink-100">☰</span>
+          <span className="ins-chip rounded-2xl px-3 py-2 text-2xl">☰</span>
         </div>
 
-        <div className="mt-5 grid gap-3">
-          {items.map((item) => (
-            <button
-              className="theme-card-button flex min-h-[74px] items-center gap-4 rounded-[18px] bg-white/72 px-4 py-3 text-left shadow-card ring-1 ring-pink-100/70 transition active:scale-[0.98]"
-              key={item.tab}
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          {items.map((item, index) => (
+              <button
+              className={`theme-card-button relative min-h-[138px] overflow-hidden rounded-[28px] bg-white/72 p-4 text-left shadow-card ring-1 ring-white/70 transition active:scale-[0.98] ${items.length % 2 === 1 && index === items.length - 1 ? "col-span-2 min-h-[116px]" : ""}`}
+              key={item.title}
               onClick={() => onGo(item.tab)}
               type="button"
             >
-              <span className="grid h-12 w-12 flex-shrink-0 place-items-center rounded-2xl bg-[#fff3f7] text-2xl ring-1 ring-pink-100">{item.icon}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-base font-extrabold text-berry">{item.title}</span>
-                <span className="mt-0.5 block text-xs font-semibold leading-relaxed text-[#b78597]">{item.desc}</span>
-              </span>
-              <span className="text-lg font-black text-[#e55f85]">›</span>
+              <span className="absolute -right-4 -top-5 text-7xl opacity-[0.07]">{item.icon}</span>
+              <span className="grid h-12 w-12 place-items-center rounded-[20px] bg-[#fff3f7] text-2xl ring-1 ring-pink-100">{item.icon}</span>
+              <span className="mt-4 block text-[17px] font-black leading-tight text-berry">{item.title}</span>
+              <span className="mt-2 block text-xs font-semibold leading-relaxed text-[#b78597]">{item.desc}</span>
+              <span className="absolute bottom-4 right-4 grid h-7 w-7 place-items-center rounded-full bg-[#fff0f5] text-sm font-black text-[#e55f85] ring-1 ring-pink-100">›</span>
             </button>
           ))}
         </div>
@@ -1316,27 +1542,29 @@ function MorePanel({ onGo }: { onGo: (tab: TabId) => void }) {
 // ─────────────────────────────────────────────
 
 function WeatherPanel({ status, weather }: { status: "loading" | "ready" | "error"; weather: WeatherData }) {
-  const ready = status === "ready";
-  const reminders = ready
-    ? getWeatherReminders(weather)
-    : [{ emoji: "📍", text: "允许浏览器定位后刷新，即可查看当前位置的天气。" }];
+  const reminders = getWeatherReminders(weather);
+  const waitingForLocation = status === "error" || weather.city === "等待定位";
   return (
     <div className="space-y-5">
-      <SectionCard className="relative overflow-hidden text-center">
-        <CatMark className="absolute -left-3 top-0 text-[72px]" />
+      <SectionCard className="relative overflow-hidden bg-gradient-to-br from-[#fff8fb] to-[#fff1e6] text-left">
+        <CatMark className="absolute -right-8 top-4 text-[92px]" />
         <div className="relative text-sm font-bold text-[#e67191]">
-          📍 {weather.city} · {status === "loading" ? "正在定位" : status === "error" ? "未获取天气" : weather.source}
+          📍 {waitingForLocation ? "实时定位" : weather.city} · {status === "loading" ? "正在定位" : waitingForLocation ? "开启定位后显示" : weather.source}
         </div>
-        <div className="relative mt-4 text-6xl">{weather.icon}</div>
-        <div className="relative mt-3 text-7xl font-light">{ready ? `${weather.temp}°` : "--"}</div>
-        <div className="relative mt-1 text-xl text-[#b78597]">{ready ? weather.condition : status === "loading" ? "正在获取当前位置" : "请允许定位后刷新"}</div>
+        <div className="relative mt-4 flex items-end justify-between gap-4">
+          <div>
+            <div className="text-7xl font-black tracking-tight text-berry">{waitingForLocation ? "--" : `${weather.temp}°`}</div>
+            <div className="mt-1 text-xl font-bold text-[#b78597]">{waitingForLocation ? "等待定位权限" : weather.condition}</div>
+          </div>
+          <div className="grid h-24 w-24 place-items-center rounded-[32px] bg-white/70 text-6xl shadow-card ring-1 ring-white/70">{weather.icon}</div>
+        </div>
         {weather.updatedAt && <div className="relative mt-2 text-xs font-semibold text-[#c89aac]">更新于 {weather.updatedAt}</div>}
-        <div className="mt-5 grid grid-cols-3 border-t border-pink-100 pt-4">
+        <div className="mt-5 grid grid-cols-3 gap-2 border-t border-pink-100 pt-4">
           {weather.forecast.map((item) => (
-            <div key={item.day} className="text-center">
+            <div key={item.day} className="rounded-2xl bg-white/64 px-2 py-3 text-center ring-1 ring-white/70">
               <div className="text-sm text-[#b78597]">{item.day}</div>
               <div className="mt-2 text-2xl">{item.icon}</div>
-              <div className="mt-1 text-sm font-semibold">{ready ? `${item.low}° ${item.high}°` : "--"}</div>
+              <div className="mt-1 text-sm font-semibold">{item.low}° {item.high}°</div>
             </div>
           ))}
         </div>
@@ -1346,12 +1574,12 @@ function WeatherPanel({ status, weather }: { status: "loading" | "ready" | "erro
           <SectionCard key={label} className="p-4 text-center">
             <div className="text-3xl">{icon}</div>
             <div className="mt-2 text-xs text-[#b78597]">{label}</div>
-            <div className="mt-1 text-base font-extrabold">{ready ? value : "--"}</div>
+            <div className="mt-1 text-base font-extrabold">{value}</div>
           </SectionCard>
         ))}
       </div>
-      <SectionCard className="border-l-4 border-[#ff7fa1]">
-        <h2 className="text-lg font-extrabold text-[#e66086]">🌈 今日提醒</h2>
+      <SectionCard>
+        <h2 className="text-lg font-extrabold text-[#e66086]">今日提醒</h2>
         <div className="mt-4 space-y-3 text-[15px] leading-relaxed">
           {reminders.map((r, i) => <p key={i}>{r.emoji} {r.text}</p>)}
         </div>
@@ -1745,6 +1973,84 @@ function PeriodPanel({ nextPeriod, period, setPeriod }: {
 }
 
 // ─────────────────────────────────────────────
+// TasksPanel
+// ─────────────────────────────────────────────
+
+function TasksPanel({
+  addHabitItem,
+  addTodo,
+  completedHabits,
+  deleteHabitItem,
+  deleteTodo,
+  habitItems,
+  habits,
+  setTodoTag,
+  setTodoText,
+  todoTag,
+  todos,
+  todoText,
+  toggleHabit,
+  toggleTodo,
+}: {
+  completedHabits: number;
+  habitItems: HabitItem[];
+  habits: Record<string, boolean>;
+  toggleHabit: (id: string) => void;
+  addHabitItem: (item: HabitItem) => void;
+  deleteHabitItem: (id: string) => void;
+  addTodo: (e: FormEvent<HTMLFormElement>) => void;
+  deleteTodo: (id: string) => void;
+  setTodoTag: (tag: Todo["tag"]) => void;
+  setTodoText: (t: string) => void;
+  todoTag: Todo["tag"];
+  todos: Todo[];
+  todoText: string;
+  toggleTodo: (id: string) => void;
+}) {
+  const openTodos = todos.filter((todo) => !todo.completed).length;
+
+  return (
+    <div className="space-y-5">
+      <SectionCard className="relative overflow-hidden bg-gradient-to-br from-white to-[#fff4f8]">
+        <CatMark className="absolute -right-9 top-2 text-[104px]" />
+        <p className="relative text-xs font-bold uppercase tracking-[0.22em] text-[#c49aaa]">Today</p>
+        <h2 className="relative mt-1 text-2xl font-black text-berry">任务中心</h2>
+        <p className="relative mt-2 text-sm font-semibold text-[#b78597]">把习惯和待办放在一起，今天的小事更清楚。</p>
+        <div className="relative mt-5 grid grid-cols-2 gap-3">
+          <div className="rounded-[22px] bg-white/72 p-4 text-left ring-1 ring-white/70">
+            <p className="text-xs font-bold text-[#b78597]">今日打卡</p>
+            <p className="mt-2 text-3xl font-black text-[#ef779b]">{completedHabits}/{habitItems.length}</p>
+          </div>
+          <div className="rounded-[22px] bg-white/72 p-4 text-left ring-1 ring-white/70">
+            <p className="text-xs font-bold text-[#b78597]">待办事项</p>
+            <p className="mt-2 text-3xl font-black text-[#ef779b]">{openTodos}</p>
+          </div>
+        </div>
+      </SectionCard>
+
+      <HabitsPanel
+        addHabitItem={addHabitItem}
+        completedHabits={completedHabits}
+        deleteHabitItem={deleteHabitItem}
+        habitItems={habitItems}
+        habits={habits}
+        toggleHabit={toggleHabit}
+      />
+      <TodosPanel
+        addTodo={addTodo}
+        deleteTodo={deleteTodo}
+        setTodoTag={setTodoTag}
+        setTodoText={setTodoText}
+        todoTag={todoTag}
+        todos={todos}
+        todoText={todoText}
+        toggleTodo={toggleTodo}
+      />
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────
 // HabitsPanel
 // ─────────────────────────────────────────────
 
@@ -1766,39 +2072,33 @@ function HabitsPanel({ completedHabits, habitItems, habits, toggleHabit, addHabi
     <SectionCard className="relative overflow-hidden">
       <CatMark className="absolute right-0 top-28 text-[160px]" />
       <div className="relative flex items-center justify-between">
-        <h2 className="text-lg font-extrabold">今日打卡 <span className="text-[#b78597]">{formatDate(new Date())}</span></h2>
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#c49aaa]">Habits</p>
+          <h2 className="mt-1 text-lg font-extrabold">今日打卡 <span className="text-[#b78597]">{formatDate(new Date())}</span></h2>
+        </div>
         <div className="flex items-center gap-2">
           <button className={`rounded-full px-3 py-1 text-sm font-bold transition ${editMode ? "bg-[#fff1f6] text-[#e66086]" : "bg-pink-50 text-[#b78597]"}`}
             onClick={() => setEditMode((v) => !v)} type="button">{editMode ? "完成" : "管理"}</button>
           <div className="rounded-full bg-[#ff7fa1] px-3 py-1 text-sm font-bold text-white">{completedHabits}/{habitItems.length}</div>
         </div>
       </div>
-      <div className="relative mt-5 divide-y divide-pink-100">
+      <div className="relative mt-5 space-y-2">
         {habitItems.map((item) => {
           const checked = habits[item.id];
           return (
-            <div
-              key={item.id}
-              className={`flex w-full items-center gap-2 py-3 text-left transition ${editMode ? "cursor-default" : "active:scale-[0.99]"}`}
-              role="button"
-              tabIndex={editMode ? -1 : 0}
-              onClick={() => !editMode && toggleHabit(item.id)}
-              onKeyDown={(event) => {
-                if (!editMode && (event.key === "Enter" || event.key === " ")) toggleHabit(item.id);
-              }}
-            >
-              <span className="flex flex-1 items-center gap-4">
-                <span className="text-4xl">{item.icon}</span>
+            <div key={item.id} className="flex items-center gap-2 rounded-[22px] bg-white/58 px-3 py-3 ring-1 ring-white/70">
+              <button className="flex flex-1 items-center gap-4 text-left" onClick={() => !editMode && toggleHabit(item.id)} type="button">
+                <span className="grid h-12 w-12 place-items-center rounded-[20px] bg-[#fff1f6] text-2xl ring-1 ring-pink-100">{item.icon}</span>
                 <span className="min-w-0 flex-1">
                   <span className={`block text-lg font-extrabold ${checked && !editMode ? "text-[#c7a4b1] line-through" : ""}`}>{item.title}</span>
                   <span className="block text-sm text-[#b78597]">{checked && !editMode ? "已完成，今天也很棒" : item.hint}</span>
                 </span>
-              </span>
+              </button>
               {editMode ? (
                 <button className="flex h-7 w-7 items-center justify-center rounded-full bg-pink-100 text-[#e66086] text-lg font-bold"
-                  onClick={(event) => { event.stopPropagation(); deleteHabitItem(item.id); }} type="button" aria-label={`删除 ${item.title}`}>−</button>
+                  onClick={() => deleteHabitItem(item.id)} type="button" aria-label={`删除 ${item.title}`}>−</button>
               ) : (
-                <span className={`pointer-events-none flex h-7 w-7 items-center justify-center rounded-full border-2 ${checked ? "border-[#ff7fa1] bg-[#ff7fa1] text-white" : "border-pink-200 bg-white"}`}>
+                <span className={`flex h-7 w-7 items-center justify-center rounded-full border-2 ${checked ? "border-[#ff7fa1] bg-[#ff7fa1] text-white" : "border-pink-200 bg-white"}`}>
                   {checked ? "✓" : ""}
                 </span>
               )}
@@ -1845,8 +2145,11 @@ function TodosPanel({ addTodo, deleteTodo, setTodoTag, setTodoText, todoTag, tod
     <div className="space-y-5">
       <SectionCard>
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-extrabold">待办事项</h2>
-          <span className="rounded-full bg-[#ff7fa1] px-3 py-1 text-sm font-bold text-white">+</span>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#c49aaa]">Todos</p>
+            <h2 className="mt-1 text-lg font-extrabold">待办事项</h2>
+          </div>
+          <span className="rounded-full bg-[#ee7599] px-3 py-1 text-sm font-bold text-white shadow-soft">+</span>
         </div>
         <form className="mt-4 space-y-3" onSubmit={addTodo}>
           <input className="w-full rounded-2xl border border-pink-100 bg-[#fff8fa] px-4 py-3 text-base font-bold outline-none placeholder:text-[#d9a6b7] focus:border-[#ff7fa1]"
@@ -1857,16 +2160,16 @@ function TodosPanel({ addTodo, deleteTodo, setTodoTag, setTodoText, todoTag, tod
                 onClick={() => setTodoTag(tag)} type="button">{tag}</button>
             ))}
           </div>
-          <button className="w-full rounded-2xl bg-[#ff7fa1] py-3 text-base font-extrabold text-white shadow-soft" type="submit">添加</button>
+          <button className="w-full rounded-2xl bg-[#ee7599] py-3 text-base font-extrabold text-white shadow-soft" type="submit">添加</button>
         </form>
       </SectionCard>
       <SectionCard className="relative overflow-hidden">
         <CatMark className="absolute -right-2 bottom-2 text-[110px]" />
-        <div className="relative divide-y divide-pink-100">
+        <div className="relative space-y-2">
           {todos.length === 0 ? (
             <div className="py-10 text-center font-bold text-[#b78597]">暂无待办</div>
           ) : todos.map((todo) => (
-            <div key={todo.id} className="flex items-center gap-3 py-4">
+            <div key={todo.id} className="flex items-center gap-3 rounded-[22px] bg-white/58 px-3 py-3 ring-1 ring-white/70">
               <button aria-label={`${todo.completed?"取消完成":"完成"} ${todo.title}`}
                 className={`h-8 w-8 rounded-full border-2 ${todo.completed ? "border-[#ff7fa1] bg-[#ff7fa1] text-white" : "border-pink-200 bg-white"}`}
                 onClick={() => toggleTodo(todo.id)} type="button">{todo.completed?"✓":""}</button>
@@ -1879,6 +2182,807 @@ function TodosPanel({ addTodo, deleteTodo, setTodoTag, setTodoText, todoTag, tod
           ))}
         </div>
       </SectionCard>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────
+// GamesPanel — 情侣小游戏
+// ─────────────────────────────────────────────
+
+type CoupleGame = {
+  id: string;
+  icon: string;
+  title: string;
+  desc: string;
+  rule: string;
+  button: string;
+  mode: "turn" | "private-choice" | "private-text";
+  questions: Array<string | { a: string; b: string }>;
+};
+
+type PlayerRole = "A" | "B";
+type GamePhase = "play" | "answer" | "reveal";
+type GameState = {
+  gameId: string;
+  cardIndex: number;
+  turn: PlayerRole;
+  phase: GamePhase;
+  answers: Partial<Record<PlayerRole, string>>;
+  score: number;
+  judgedRound?: number;
+  round: number;
+};
+
+const COUPLE_GAMES: CoupleGame[] = [
+  {
+    id: "questions",
+    icon: "💞",
+    title: "心动问答",
+    desc: "轮流抽题，聊聊心里话",
+    rule: "两人轮流抽题，认真回答对方的问题",
+    button: "下一题",
+    mode: "turn",
+    questions: [
+      "你第一次觉得「就是这个人了」是在什么时候?",
+      "如果能和我一起去任何地方旅行,你最想去哪里?",
+      "你最希望我们五年后过着怎样的生活?",
+      "我做过的哪件小事,让你一直记到现在?",
+      "你觉得我们之间最珍贵的东西是什么?",
+      "有没有什么话,你一直想对我说却没说出口?",
+      "抛开外表,你最喜欢我身上哪一点?",
+      "哪个瞬间让你特别清楚地感觉到「我被爱着」?",
+      "你希望我能更多地了解你的哪一面?",
+      "我们刚认识时,你对我的第一印象是什么?",
+      "有没有一个愿望,是你想和我一起完成的?",
+      "和我在一起之后,你觉得自己有什么改变?",
+      "如果用一种颜色形容我们的关系,你会选哪种?为什么?",
+      "下次吵架的时候,你希望我怎么对你?",
+    ],
+  },
+  {
+    id: "choices",
+    icon: "🍓",
+    title: "甜蜜二选一",
+    desc: "快速选择,了解彼此喜好",
+    rule: "看到题目同时说出答案,看你们想的是不是一样",
+    button: "换一题",
+    mode: "private-choice",
+    questions: [
+      { a: "一起宅家看电影", b: "出门压马路" },
+      { a: "山里露营", b: "海边度假" },
+      { a: "我亲手做饭", b: "一起出去吃" },
+      { a: "早起约会", b: "熬夜聊天" },
+      { a: "神秘惊喜礼物", b: "一起挑选礼物" },
+      { a: "养一只猫", b: "养一只狗" },
+      { a: "安静的咖啡馆", b: "热闹的夜市" },
+      { a: "收到一封长情书", b: "收到一大束花" },
+      { a: "牵手散步", b: "拥抱着发呆" },
+      { a: "你做计划", b: "我做计划" },
+    ],
+  },
+  {
+    id: "tasks",
+    icon: "🎀",
+    title: "爱的任务",
+    desc: "抽到就要完成的小挑战",
+    rule: "抽到的任务,要在现在马上完成哦",
+    button: "再抽一个",
+    mode: "turn",
+    questions: [
+      "给对方一个长达 20 秒的拥抱",
+      "真诚地夸对方三个优点",
+      "牵着手,看着对方的眼睛 30 秒不许笑",
+      "一起回忆并讲述你们的第一次约会",
+      "在对方额头上轻轻一吻",
+      "模仿一个对方平时的可爱小习惯",
+      "说出今天对方最让你心动的一个瞬间",
+      "给对方做一件贴心的小事(倒水 / 捏肩 / 整理头发)",
+      "一起小声合唱一段你们都喜欢的歌",
+      "对着对方说一句肉麻的情话,不许害羞",
+      "互换手机壁纸看一眼,说说为什么用这张",
+      "回答:此刻最想和对方一起做的一件事是什么",
+    ],
+  },
+  {
+    id: "quiz",
+    icon: "✨",
+    title: "默契大考验",
+    desc: "各自作答,看默契指数",
+    rule: "两人各自把答案写下来,再亮出来对比,猜中越多越默契",
+    button: "下一道",
+    mode: "private-text",
+    questions: [
+      "对方最喜欢的食物是什么?",
+      "对方最害怕 / 最讨厌的东西是什么?",
+      "对方理想中的周末是怎么度过的?",
+      "对方最近一次开心,是因为什么?",
+      "对方最想去的旅行目的地是哪里?",
+      "对方睡觉时通常是什么姿势?",
+      "对方最不想做的家务是什么?",
+      "如果中了大奖,对方第一件想做的事?",
+      "对方心情不好时,最希望被怎么对待?",
+      "对方手机里最近听得最多的一首歌?",
+      "对方小时候的梦想是什么?",
+      "在对方眼里,你最可爱的地方是什么?",
+    ],
+  },
+];
+
+function getGameQuestionText(game: CoupleGame, index: number) {
+  const item = game.questions[index % game.questions.length];
+  if (typeof item === "string") return item;
+  return `${item.a} / ${item.b}`;
+}
+
+function getInitialGameState(game: CoupleGame): GameState {
+  return {
+    gameId: game.id,
+    cardIndex: 0,
+    turn: "A",
+    phase: game.mode === "turn" ? "play" : "answer",
+    answers: {},
+    score: 0,
+    round: 1,
+  };
+}
+
+function getPlayerRole(myUserId: string, partnerUserId: string | null): PlayerRole | null {
+  if (!partnerUserId) return null;
+  return myUserId.localeCompare(partnerUserId) <= 0 ? "A" : "B";
+}
+
+function getNextRole(role: PlayerRole): PlayerRole {
+  return role === "A" ? "B" : "A";
+}
+
+function GamesPanel({ coupleId }: { coupleId: string }) {
+  const [activeGame, setActiveGame] = useState<CoupleGame | null>(null);
+  const [gameState, setGameState] = useState<GameState | null>(null);
+  const [myUserId, setMyUserId] = useState("");
+  const [partnerUserId, setPartnerUserId] = useState<string | null>(null);
+  const [isHost, setIsHost] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [draftAnswer, setDraftAnswer] = useState("");
+  const [fading, setFading] = useState(false);
+  const roomRef = useRef<ReturnType<typeof createRoom> | null>(null);
+  const stateRef = useRef<GameState | null>(null);
+  const isHostRef = useRef(false);
+  const myUserIdRef = useRef("");
+  const partnerUserIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setMyUserId(getDeviceId());
+  }, []);
+
+  useEffect(() => {
+    if (!myUserId || !clientConfig.sync.enabled || !coupleId) return;
+    myUserIdRef.current = myUserId;
+    const room = createRoom(coupleId, handleRoomMessage);
+    roomRef.current = room;
+    setConnected(true);
+    room.send({ type: "join", userId: myUserId });
+    const hostTimer = window.setTimeout(() => {
+      if (!partnerUserIdRef.current) {
+        isHostRef.current = true;
+        setIsHost(true);
+      }
+    }, 1500);
+    return () => {
+      window.clearTimeout(hostTimer);
+      room.leave();
+      roomRef.current = null;
+      setConnected(false);
+    };
+  }, [coupleId, myUserId]);
+
+  useEffect(() => {
+    stateRef.current = gameState;
+  }, [gameState]);
+
+  function handleRoomMessage(message: RoomMessage) {
+    if (message.userId === myUserIdRef.current) return;
+    if (message.type === "join") {
+      partnerUserIdRef.current = message.userId;
+      setPartnerUserId(message.userId);
+      roomRef.current?.send({ type: "hello", userId: myUserIdRef.current, isHost: isHostRef.current });
+      if (isHostRef.current && stateRef.current) {
+        roomRef.current?.send({ type: "state", userId: myUserIdRef.current, state: stateRef.current });
+      }
+      return;
+    }
+    if (message.type === "hello") {
+      partnerUserIdRef.current = message.userId;
+      setPartnerUserId(message.userId);
+      if (message.isHost) {
+        isHostRef.current = false;
+        setIsHost(false);
+        roomRef.current?.send({ type: "request_state", userId: myUserIdRef.current });
+      }
+      return;
+    }
+    if (message.type === "request_state") {
+      if (isHostRef.current && stateRef.current) {
+        roomRef.current?.send({ type: "state", userId: myUserIdRef.current, state: stateRef.current });
+      }
+      return;
+    }
+    if (message.type === "state" || message.type === "next" || message.type === "judge") {
+      const nextState = message.state as GameState;
+      setGameState(nextState);
+      const nextGame = COUPLE_GAMES.find((game) => game.id === nextState.gameId) ?? null;
+      setActiveGame(nextGame);
+      setDraftAnswer("");
+      return;
+    }
+    if (message.type === "answer") {
+      setGameState((current) => {
+        if (!current) return current;
+        const nextAnswers = { ...current.answers, [message.role]: message.value };
+        const game = COUPLE_GAMES.find((item) => item.id === current.gameId);
+        const bothAnswered = Boolean(nextAnswers.A && nextAnswers.B);
+        const shouldScore = game?.mode === "private-choice" && bothAnswered && current.phase !== "reveal" && nextAnswers.A === nextAnswers.B;
+        return {
+          ...current,
+          answers: nextAnswers,
+          phase: bothAnswered ? "reveal" : current.phase,
+          score: shouldScore ? current.score + 1 : current.score,
+        };
+      });
+    }
+  }
+
+  const myRole = getPlayerRole(myUserId, partnerUserId);
+  const otherRole = myRole ? getNextRole(myRole) : null;
+
+  function publishState(nextState: GameState, type: "state" | "next" | "judge" = "state") {
+    setGameState(nextState);
+    roomRef.current?.send({ type, userId: myUserId, state: nextState });
+  }
+
+  function openGame(game: CoupleGame) {
+    setActiveGame(game);
+    setDraftAnswer("");
+    const nextState = getInitialGameState(game);
+    publishState(nextState);
+  }
+
+  if (activeGame) {
+    const game = activeGame;
+    const current = gameState?.gameId === game.id ? gameState : getInitialGameState(game);
+    const questionText = getGameQuestionText(game, current.cardIndex);
+    const myAnswer = myRole ? current.answers[myRole] : undefined;
+    const otherAnswer = otherRole ? current.answers[otherRole] : undefined;
+    const waitingPartner = !partnerUserId;
+    const isMyTurn = Boolean(myRole && current.turn === myRole);
+    const choiceQuestion = game.questions[current.cardIndex] as { a: string; b: string };
+
+    function nextRound() {
+      const nextState: GameState = {
+        ...current,
+        cardIndex: (current.cardIndex + 1) % game.questions.length,
+        turn: getNextRole(current.turn),
+        phase: game.mode === "turn" ? "play" : "answer",
+        answers: {},
+        judgedRound: undefined,
+        round: current.round + 1,
+      };
+      setFading(true);
+      window.setTimeout(() => {
+        publishState(nextState, "next");
+        setDraftAnswer("");
+        setFading(false);
+      }, 150);
+    }
+
+    function submitAnswer(value: string) {
+      if (!myRole || !value.trim() || current.answers[myRole]) return;
+      const nextAnswers = { ...current.answers, [myRole]: value.trim() };
+      const bothAnswered = Boolean(nextAnswers.A && nextAnswers.B);
+      const shouldScore = game.mode === "private-choice" && bothAnswered && nextAnswers.A === nextAnswers.B;
+      const nextState = {
+        ...current,
+        answers: nextAnswers,
+        phase: bothAnswered ? "reveal" as const : current.phase,
+        score: shouldScore ? current.score + 1 : current.score,
+      };
+      setGameState(nextState);
+      roomRef.current?.send({ type: "answer", userId: myUserId, role: myRole, value: value.trim() });
+    }
+
+    function judgeQuiz(match: boolean) {
+      if (game.mode !== "private-text" || current.phase !== "reveal" || current.judgedRound === current.round) return;
+      publishState({
+        ...current,
+        score: match ? current.score + 1 : current.score,
+        judgedRound: current.round,
+      }, "judge");
+    }
+
+    return (
+      <div className="space-y-5">
+        <div className="flex items-center gap-3">
+          <button
+            className="grid h-11 w-11 place-items-center rounded-2xl bg-white/78 text-2xl font-black text-berry shadow-card ring-1 ring-white/70"
+            onClick={() => setActiveGame(null)}
+            type="button"
+          >
+            ‹
+          </button>
+          <div>
+            <h2 className="text-2xl font-black text-berry">{activeGame.title}</h2>
+            <p className="mt-1 text-sm font-semibold text-[#b78597]">
+              {myRole ? `你是 ${myRole} · 默契分 ${current.score}` : "等待对方进入房间"}
+            </p>
+          </div>
+        </div>
+
+        <SectionCard className={`flex min-h-[300px] items-center justify-center px-7 py-10 text-center transition duration-200 ${fading ? "translate-y-1 opacity-0" : "translate-y-0 opacity-100"}`}>
+          <p className="text-[25px] font-black leading-relaxed text-berry">{questionText}</p>
+        </SectionCard>
+
+        <p className="px-2 text-center text-xs font-bold leading-relaxed text-[#9e8790]">
+          {waitingPartner ? "等待对方打开同一个软件进入房间" : activeGame.rule}
+        </p>
+
+        {activeGame.mode === "turn" && (
+          <>
+            <div className="rounded-[22px] bg-white/70 px-4 py-3 text-center text-sm font-extrabold text-[#b78597] ring-1 ring-white/70">
+              {waitingPartner ? "对方还没进来" : isMyTurn ? "轮到你抽下一张" : "轮到 TA 抽下一张"}
+            </div>
+            <button
+              className={`w-full rounded-[24px] py-4 text-base font-black text-white shadow-soft active:scale-[0.98] ${isMyTurn && !waitingPartner ? "bg-gradient-to-r from-[#ef779b] to-[#ff9a8a]" : "bg-[#d6b9c4]"}`}
+              disabled={!isMyTurn || waitingPartner}
+              onClick={nextRound}
+              type="button"
+            >
+              {activeGame.button}
+            </button>
+          </>
+        )}
+
+        {activeGame.mode === "private-choice" && typeof choiceQuestion !== "string" && (
+          <div className="space-y-3">
+            {current.phase === "answer" && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  {[choiceQuestion.a, choiceQuestion.b].map((choice) => (
+                    <button
+                      className={`min-h-[96px] rounded-[24px] px-4 py-4 text-base font-black shadow-card ring-1 ring-white/70 ${myAnswer === choice ? "bg-[#ef779b] text-white" : "bg-white/78 text-berry"}`}
+                      disabled={Boolean(myAnswer) || waitingPartner || !myRole}
+                      key={choice}
+                      onClick={() => submitAnswer(choice)}
+                      type="button"
+                    >
+                      {choice}
+                    </button>
+                  ))}
+                </div>
+                {myAnswer && <p className="text-center text-sm font-bold text-[#b78597]">已提交，等待对方</p>}
+              </>
+            )}
+            {current.phase === "reveal" && (
+              <SectionCard className="space-y-3">
+                <p className="text-center text-lg font-black text-[#ef779b]">{current.answers.A === current.answers.B ? "心有灵犀 +1" : "这题不一样，也很可爱"}</p>
+                <div className="grid grid-cols-2 gap-3 text-center">
+                  <div className="rounded-2xl bg-[#fff3f7] p-3"><p className="text-xs font-bold text-[#b78597]">A 的选择</p><p className="mt-1 font-black">{current.answers.A}</p></div>
+                  <div className="rounded-2xl bg-[#fff3f7] p-3"><p className="text-xs font-bold text-[#b78597]">B 的选择</p><p className="mt-1 font-black">{current.answers.B}</p></div>
+                </div>
+                <button className="w-full rounded-[22px] bg-gradient-to-r from-[#ef779b] to-[#ff9a8a] py-3 text-base font-black text-white" onClick={nextRound} type="button">下一题</button>
+              </SectionCard>
+            )}
+          </div>
+        )}
+
+        {activeGame.mode === "private-text" && (
+          <div className="space-y-3">
+            {current.phase === "answer" && (
+              <SectionCard className="space-y-3">
+                <textarea
+                  className="min-h-[110px] w-full resize-none rounded-[22px] border border-pink-100 bg-white/80 px-4 py-3 text-base font-bold outline-none focus:border-[#ef779b]"
+                  disabled={Boolean(myAnswer) || waitingPartner || !myRole}
+                  onChange={(event) => setDraftAnswer(event.target.value)}
+                  placeholder="先各自写答案，提交前对方看不到"
+                  value={myAnswer ? "已提交，等待对方" : draftAnswer}
+                />
+                <button className="w-full rounded-[22px] bg-gradient-to-r from-[#ef779b] to-[#ff9a8a] py-3 text-base font-black text-white disabled:bg-[#d6b9c4]" disabled={Boolean(myAnswer) || waitingPartner || !draftAnswer.trim()} onClick={() => submitAnswer(draftAnswer)} type="button">提交</button>
+              </SectionCard>
+            )}
+            {current.phase === "reveal" && (
+              <SectionCard className="space-y-3">
+                <div className="grid gap-3">
+                  <div className="rounded-2xl bg-[#fff3f7] p-3"><p className="text-xs font-bold text-[#b78597]">A 的答案</p><p className="mt-1 font-black">{current.answers.A}</p></div>
+                  <div className="rounded-2xl bg-[#fff3f7] p-3"><p className="text-xs font-bold text-[#b78597]">B 的答案</p><p className="mt-1 font-black">{current.answers.B}</p></div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <button className="rounded-[20px] bg-[#ef779b] py-3 text-sm font-black text-white disabled:bg-[#d6b9c4]" disabled={current.judgedRound === current.round} onClick={() => judgeQuiz(true)} type="button">一致 +1</button>
+                  <button className="rounded-[20px] bg-white/80 py-3 text-sm font-black text-[#b78597] ring-1 ring-pink-100 disabled:opacity-60" disabled={current.judgedRound === current.round} onClick={() => judgeQuiz(false)} type="button">不一致</button>
+                </div>
+                <button className="w-full rounded-[22px] bg-gradient-to-r from-[#ef779b] to-[#ff9a8a] py-3 text-base font-black text-white" onClick={nextRound} type="button">下一道</button>
+              </SectionCard>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <SectionCard className="relative overflow-hidden bg-gradient-to-br from-white to-[#fff3f7]">
+        <CatMark className="absolute -right-8 top-0 text-[104px]" />
+        <p className="relative text-xs font-bold uppercase tracking-[0.22em] text-[#c49aaa]">Couple Games</p>
+        <h2 className="relative mt-1 text-2xl font-black text-berry">情侣互动小游戏</h2>
+        <p className="relative mt-2 text-sm font-semibold leading-relaxed text-[#b78597]">
+          {!clientConfig.sync.enabled
+            ? "双人联机未开启"
+            : coupleId
+              ? `房间 ${coupleId} · ${connected ? "实时联机中" : "正在连接"} · ${partnerUserId ? "对方已在线" : "等待对方上线"}`
+              : "请先在首页设置房间码"}
+        </p>
+      </SectionCard>
+
+      <div className="grid grid-cols-2 gap-3">
+        {COUPLE_GAMES.map((game) => (
+          <button
+            className="theme-card-button relative min-h-[152px] overflow-hidden rounded-[28px] bg-white/72 p-4 text-left shadow-card ring-1 ring-white/70 transition active:scale-[0.98]"
+            key={game.id}
+            onClick={() => openGame(game)}
+            type="button"
+          >
+            <span className="absolute -right-4 -top-5 text-7xl opacity-[0.07]">{game.icon}</span>
+            <span className="grid h-12 w-12 place-items-center rounded-[20px] bg-[#fff3f7] text-2xl ring-1 ring-pink-100">{game.icon}</span>
+            <span className="mt-4 block text-[17px] font-black leading-tight text-berry">{game.title}</span>
+            <span className="mt-2 block text-xs font-semibold leading-relaxed text-[#b78597]">{game.desc}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────
+// PetPanel — 共同桌宠
+// ─────────────────────────────────────────────
+
+const PET_DOCK_THRESHOLD = 8;
+const PET_EDGE_SNAP = {
+  left: 12,
+  right: 88,
+};
+
+function clampStat(value: number) {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function PetPanel({ pet, onChange }: { pet: PetState; onChange: React.Dispatch<React.SetStateAction<PetState>> }) {
+  const [sparkle, setSparkle] = useState(false);
+  const moodText = pet.happiness >= 80 ? "开心黏人" : pet.happiness >= 55 ? "乖乖等陪" : "有点想你们";
+
+  function updatePet(updates: Partial<PetState>) {
+    onChange((current) => ({
+      ...current,
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    }));
+  }
+
+  function interact(kind: "feed" | "play" | "pat" | "clean") {
+    const actions = {
+      feed: {
+        hunger: clampStat(pet.hunger + 18),
+        energy: clampStat(pet.energy + 6),
+        motion: "feed",
+        lastAction: "刚刚吃到了你们喂的小零食",
+      },
+      play: {
+        happiness: clampStat(pet.happiness + 18),
+        energy: clampStat(pet.energy - 8),
+        hunger: clampStat(pet.hunger - 5),
+        motion: "play",
+        lastAction: "刚刚和你们玩了一会儿",
+      },
+      pat: {
+        happiness: clampStat(pet.happiness + 12),
+        energy: clampStat(pet.energy + 4),
+        motion: "pat",
+        lastAction: "被温柔摸摸了，心情很好",
+      },
+      clean: {
+        clean: clampStat(pet.clean + 20),
+        happiness: clampStat(pet.happiness + 5),
+        motion: "clean",
+        lastAction: "洗香香了，变得蓬松干净",
+      },
+    } satisfies Record<string, Partial<PetState>>;
+    setSparkle(true);
+    window.setTimeout(() => setSparkle(false), 900);
+    updatePet(actions[kind]);
+  }
+
+  return (
+    <div className="space-y-5">
+      <SectionCard className="relative overflow-hidden bg-gradient-to-br from-white to-[#fff3f7]">
+        <CatMark className="absolute -right-8 top-0 text-[104px]" />
+        <p className="relative text-xs font-bold uppercase tracking-[0.22em] text-[#c49aaa]">Pocket Pet</p>
+        <h2 className="relative mt-1 text-2xl font-black text-berry">共同暹罗猫</h2>
+        <p className="relative mt-2 text-sm font-semibold leading-relaxed text-[#b78597]">
+          开启双人同步后，喂食、摸摸和陪玩会同步给对方。
+        </p>
+      </SectionCard>
+
+      <SectionCard className="relative overflow-hidden px-4 py-5 text-center" style={{ background: `linear-gradient(145deg, ${pet.color}, rgba(255,255,255,0.9))` }}>
+        <div className="pet-stage relative h-[320px] overflow-hidden rounded-[34px] bg-white/34 ring-1 ring-white/70">
+          <div className="absolute left-5 top-5 rounded-full bg-white/58 px-3 py-1 text-xs font-black text-[#b78597] shadow-card">
+            静静陪着你们
+          </div>
+          <div className="absolute bottom-5 left-5 right-5 h-14 rounded-[50%] bg-[#c78b9d]/10 blur-sm" />
+          <div
+            className={`pet-avatar pet-stage-avatar pet-motion-${pet.motion}`}
+            style={{ left: "50%", top: "52%" }}
+          >
+            <div className="pet-bubble">
+              <SiameseCat />
+            </div>
+            {sparkle && (
+              <>
+                <span className="pet-float pet-float-one">💗</span>
+                <span className="pet-float pet-float-two">✨</span>
+                <span className="pet-float pet-float-three">💕</span>
+              </>
+            )}
+          </div>
+        </div>
+        <h3 className="mt-5 text-3xl font-black text-berry">{pet.name}</h3>
+        <p className="mt-2 text-sm font-bold text-[#b78597]">{moodText} · {pet.lastAction}</p>
+      </SectionCard>
+
+      <div className="grid grid-cols-2 gap-3">
+        <PetStat label="饱饱值" value={pet.hunger} icon="🍓" />
+        <PetStat label="开心值" value={pet.happiness} icon="💗" />
+        <PetStat label="干净值" value={pet.clean} icon="🫧" />
+        <PetStat label="精力值" value={pet.energy} icon="✨" />
+      </div>
+
+      <div className="grid grid-cols-4 gap-2">
+        {[
+          ["feed", "喂食", "🍰"],
+          ["play", "陪玩", "🎾"],
+          ["pat", "摸摸", "🤍"],
+          ["clean", "洗香", "🫧"],
+        ].map(([kind, label, icon]) => (
+          <button
+            className="rounded-[22px] bg-white/78 px-2 py-3 text-center shadow-card ring-1 ring-white/70 active:scale-[0.98]"
+            key={kind}
+            onClick={() => interact(kind as "feed" | "play" | "pat" | "clean")}
+            type="button"
+          >
+            <span className="block text-2xl">{icon}</span>
+            <span className="mt-1 block text-xs font-black text-[#b78597]">{label}</span>
+          </button>
+        ))}
+      </div>
+
+      <SectionCard>
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#c49aaa]">Float</p>
+            <h3 className="mt-1 text-lg font-black text-berry">悬浮显示</h3>
+            <p className="mt-1 text-xs font-bold text-[#b78597]">
+              拖到左右边缘会自动收起，点小箭头可以再拉出来。
+            </p>
+          </div>
+          <button
+            className="rounded-full bg-[#fff0f5] px-4 py-2 text-sm font-black text-[#e55f85]"
+            onClick={() => updatePet({ docked: pet.docked ? false : "right", x: pet.docked ? 50 : 96, y: pet.y, lastAction: pet.docked ? "又从边边探出头啦" : "先躲到右边休息一会儿" })}
+            type="button"
+          >
+            {pet.docked ? "浮现" : "隐藏"}
+          </button>
+        </div>
+      </SectionCard>
+    </div>
+  );
+}
+
+function SiameseCat() {
+  return (
+    <div className="siamese-cat" aria-hidden="true">
+      <div className="siamese-ear siamese-ear-left" />
+      <div className="siamese-ear siamese-ear-right" />
+      <div className="siamese-head">
+        <div className="siamese-mask" />
+        <div className="siamese-eye siamese-eye-left" />
+        <div className="siamese-eye siamese-eye-right" />
+        <div className="siamese-nose" />
+        <div className="siamese-mouth siamese-mouth-left" />
+        <div className="siamese-mouth siamese-mouth-right" />
+      </div>
+      <div className="siamese-body" />
+      <div className="siamese-paw siamese-paw-left" />
+      <div className="siamese-paw siamese-paw-right" />
+      <div className="siamese-tail" />
+    </div>
+  );
+}
+
+function PetStat({ icon, label, value }: { icon: string; label: string; value: number }) {
+  return (
+    <SectionCard className="p-4">
+      <div className="flex items-center justify-between">
+        <span className="text-2xl">{icon}</span>
+        <span className="text-lg font-black text-[#ef779b]">{value}</span>
+      </div>
+      <p className="mt-2 text-xs font-bold text-[#b78597]">{label}</p>
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#f7e7ee]">
+        <div className="h-full rounded-full bg-[#ef779b]" style={{ width: `${value}%` }} />
+      </div>
+    </SectionCard>
+  );
+}
+
+function FloatingPet({
+  pet,
+  onChange,
+  onOpen,
+}: {
+  pet: PetState;
+  onChange: React.Dispatch<React.SetStateAction<PetState>>;
+  onOpen: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [sparkle, setSparkle] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [dragPosition, setDragPosition] = useState({ x: pet.x, y: pet.y });
+  const [pressedAt, setPressedAt] = useState({ x: 0, y: 0 });
+  const shellRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!dragging) setDragPosition({ x: pet.x, y: pet.y });
+  }, [dragging, pet.x, pet.y]);
+
+  function updatePet(updates: Partial<PetState>) {
+    onChange((current) => ({
+      ...current,
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    }));
+  }
+
+  function interact(kind: "feed" | "play" | "pat" | "clean") {
+    const actions = {
+      feed: {
+        hunger: clampStat(pet.hunger + 12),
+        energy: clampStat(pet.energy + 4),
+        motion: "feed",
+        lastAction: "在页面上被喂了一口小零食",
+      },
+      play: {
+        happiness: clampStat(pet.happiness + 12),
+        energy: clampStat(pet.energy - 6),
+        motion: "play",
+        lastAction: "在页面上跳着陪你玩",
+      },
+      pat: {
+        happiness: clampStat(pet.happiness + 10),
+        motion: "pat",
+        lastAction: "刚刚被你摸摸了",
+      },
+      clean: {
+        clean: clampStat(pet.clean + 14),
+        motion: "clean",
+        lastAction: "被轻轻打理了一下",
+      },
+    } satisfies Record<string, Partial<PetState>>;
+    setSparkle(true);
+    window.setTimeout(() => setSparkle(false), 900);
+    updatePet(actions[kind]);
+  }
+
+  function getPoint(event: React.PointerEvent<HTMLElement>) {
+    const rect = shellRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    return {
+      x: clampStat(((event.clientX - rect.left) / rect.width) * 100),
+      y: clampStat(((event.clientY - rect.top) / rect.height) * 100),
+    };
+  }
+
+  function startDrag(event: React.PointerEvent<HTMLElement>) {
+    const point = getPoint(event);
+    if (!point) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+    setOpen(false);
+    setPressedAt({ x: event.clientX, y: event.clientY });
+    setDragPosition(point);
+  }
+
+  function moveDrag(event: React.PointerEvent<HTMLElement>) {
+    if (!dragging) return;
+    const point = getPoint(event);
+    if (point) setDragPosition(point);
+  }
+
+  function endDrag(event: React.PointerEvent<HTMLElement>) {
+    if (!dragging) return;
+    setDragging(false);
+    const moved = Math.abs(event.clientX - pressedAt.x) + Math.abs(event.clientY - pressedAt.y);
+    const docked = dragPosition.x <= PET_DOCK_THRESHOLD ? "left" : dragPosition.x >= 100 - PET_DOCK_THRESHOLD ? "right" : false;
+    const snapSide = dragPosition.x < 50 ? "left" : "right";
+    const snappedX = docked ? dragPosition.x : PET_EDGE_SNAP[snapSide];
+    updatePet({
+      x: snappedX,
+      y: dragPosition.y,
+      docked,
+      motion: moved > 10 ? "play" : "pat",
+      lastAction: docked ? "躲到边边露出小箭头啦" : moved > 10 ? `吸到${snapSide === "left" ? "左" : "右"}边陪你啦` : "被轻轻点了一下",
+    });
+    if (moved <= 10 && !docked) {
+      setOpen((value) => !value);
+      setSparkle(true);
+      window.setTimeout(() => setSparkle(false), 900);
+    }
+  }
+
+  function undockPet(side?: "left" | "right") {
+    updatePet({
+      docked: false,
+      x: side === "left" ? 16 : side === "right" ? 84 : pet.x,
+      motion: "pat",
+      lastAction: "从边边探出头来啦",
+    });
+  }
+
+  const dockedSide = pet.docked || false;
+  const shownX = dockedSide === "left" ? 0 : dockedSide === "right" ? 100 : dragging ? dragPosition.x : pet.x;
+  const shownY = dragging ? dragPosition.y : pet.y;
+
+  return (
+    <div ref={shellRef} className="pointer-events-none absolute inset-0 z-30">
+      <div
+        className={`floating-pet ${dragging ? "is-dragging" : ""} ${dockedSide ? `is-docked is-docked-${dockedSide}` : ""}`}
+        style={{ left: `${shownX}%`, top: `${shownY}%` }}
+      >
+        {dockedSide && (
+          <button
+            aria-label="显示桌宠"
+            className="floating-pet-tab pointer-events-auto"
+            onClick={() => undockPet(dockedSide)}
+            type="button"
+          >
+            {dockedSide === "left" ? "›" : "‹"}
+          </button>
+        )}
+        {open && (
+          <div className="floating-pet-menu pointer-events-auto">
+            <button onClick={() => interact("pat")} type="button">摸摸</button>
+            <button onClick={() => interact("feed")} type="button">喂食</button>
+            <button onClick={() => interact("play")} type="button">陪玩</button>
+            <button onClick={() => updatePet({ docked: "right", x: 96, lastAction: "先躲到右边休息一会儿" })} type="button">隐藏</button>
+            <button onClick={onOpen} type="button">详情</button>
+          </div>
+        )}
+        <div
+          className={`pet-avatar pet-motion-${pet.motion} pointer-events-auto ${dragging ? "is-dragging" : ""}`}
+          onPointerDown={startDrag}
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+        >
+          <div className="pet-bubble floating-pet-bubble">
+            <SiameseCat />
+          </div>
+          {sparkle && (
+            <>
+              <span className="pet-float pet-float-one">💗</span>
+              <span className="pet-float pet-float-two">✨</span>
+              <span className="pet-float pet-float-three">💕</span>
+            </>
+          )}
+        </div>
+        <div className="floating-pet-name pointer-events-none">{pet.name}</div>
+      </div>
     </div>
   );
 }
@@ -2176,8 +3280,8 @@ function AnniversaryPanel({ anniversaries, onAdd, onDelete, loveStartDate }: {
         <div className="relative">
           <div className="text-5xl mb-2">💗</div>
           <p className="text-sm text-[#b78597]">我们在一起</p>
-          <p className="text-5xl font-black text-[#ff7fa1] my-2">{getLoveDays(loveStartDate)}</p>
-          <p className="text-sm text-[#b78597]">天了</p>
+          <p className="text-5xl font-black text-[#ff7fa1] my-2">{loveStartDate ? getLoveDays(loveStartDate) : "待设置"}</p>
+          <p className="text-sm text-[#b78597]">{loveStartDate ? "天了" : "恋爱开始日"}</p>
           <p className="mt-2 text-xs text-[#c9a0b4]">从 {formatDateFull(loveStartDate)} 开始</p>
         </div>
       </SectionCard>
@@ -2434,26 +3538,61 @@ function MapPanel({
   partnerLocation,
   roomCode,
   setMyLocation,
+  setPartnerLocation,
 }: {
   deviceId: string;
   myLocation: LocationPoint | null;
   partnerLocation: LocationPoint | null;
   roomCode: string;
   setMyLocation: React.Dispatch<React.SetStateAction<LocationPoint | null>>;
+  setPartnerLocation: React.Dispatch<React.SetStateAction<LocationPoint | null>>;
 }) {
   const [watching, setWatching] = useState(false);
   const [message, setMessage] = useState("");
+  const [syncingLocation, setSyncingLocation] = useState(false);
+  const [locationRole, setLocationRole] = useState<"girl" | "boy">("girl");
   const watchIdRef = useRef<number | null>(null);
+  const lastUploadRef = useRef<{ time: number; point: LocationPoint | null }>({ time: 0, point: null });
+  const canSyncLocation = clientConfig.sync.enabled && Boolean(roomCode);
   const distance = myLocation && partnerLocation ? getDistanceKm(myLocation, partnerLocation) : null;
-  const center = myLocation ?? partnerLocation;
-  const mapSrc = center
-    ? `https://www.openstreetmap.org/export/embed.html?bbox=${center.longitude - 0.03}%2C${center.latitude - 0.02}%2C${center.longitude + 0.03}%2C${center.latitude + 0.02}&layer=mapnik&marker=${center.latitude}%2C${center.longitude}`
-    : "";
+  const roleOptions = [
+    { id: "girl" as const, label: clientConfig.girlName || "她", icon: "🎀" },
+    { id: "boy" as const, label: clientConfig.boyName || "TA", icon: "💗" },
+  ];
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("customer-couple-template:location-role");
+    if (saved === "girl" || saved === "boy") setLocationRole(saved);
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem("customer-couple-template:location-role", locationRole);
+  }, [locationRole]);
 
   function stopWatching() {
     if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current);
     watchIdRef.current = null;
     setWatching(false);
+  }
+
+  async function uploadAndRefresh(point: LocationPoint) {
+    if (!canSyncLocation) {
+      setMessage("已显示本机位置");
+      return;
+    }
+
+    setSyncingLocation(true);
+    try {
+      await saveCoupleLocation(roomCode, point);
+      const points = await fetchCoupleLocations(roomCode);
+      const other = points.find((item) => item.deviceId !== point.deviceId) ?? null;
+      setPartnerLocation(other);
+      setMessage(other ? "已同步到对方位置" : "已上传位置，等待对方开启定位");
+    } catch {
+      setMessage("位置上传失败，请换 Safari/Chrome 或稍后再试");
+    } finally {
+      setSyncingLocation(false);
+    }
   }
 
   function startWatching() {
@@ -2462,18 +3601,27 @@ function MapPanel({
       return;
     }
     setMessage("正在获取定位");
-    const label = clientConfig.girlName || clientConfig.appName;
+    const role = roleOptions.find((item) => item.id === locationRole) ?? roleOptions[0];
+    const activeDeviceId = `location-${roomCode}-${locationRole}`;
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
-        setMyLocation({
-          deviceId: deviceId || "local-device",
-          label,
+        const point = {
+          deviceId: activeDeviceId,
+          label: role.label,
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
           updatedAt: new Date().toISOString(),
-        });
+        };
+        setMyLocation(point);
         setWatching(true);
-        setMessage(clientConfig.sync.enabled ? "位置同步中" : "已显示本机位置");
+        setMessage(canSyncLocation ? "正在上传位置" : "已显示本机位置");
+        const now = Date.now();
+        const last = lastUploadRef.current;
+        const movedEnough = last.point ? getDistanceKm(last.point, point) > 0.03 : true;
+        if (movedEnough || now - last.time > 15000) {
+          lastUploadRef.current = { time: now, point };
+          uploadAndRefresh(point);
+        }
       },
       () => {
         setMessage("定位失败，请检查浏览器定位权限");
@@ -2482,6 +3630,24 @@ function MapPanel({
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 },
     );
   }
+
+  useEffect(() => {
+    if (!canSyncLocation) return;
+    const mySlotId = `location-${roomCode}-${locationRole}`;
+    const load = () => {
+      fetchCoupleLocations(roomCode)
+        .then((points) => {
+          const mine = points.find((point) => point.deviceId === mySlotId) ?? null;
+          const other = points.find((point) => point.deviceId !== mySlotId) ?? null;
+          if (mine) setMyLocation(mine);
+          setPartnerLocation(other);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 5000);
+    return () => window.clearInterval(timer);
+  }, [canSyncLocation, locationRole, roomCode, setMyLocation, setPartnerLocation]);
 
   useEffect(() => () => stopWatching(), []);
 
@@ -2492,7 +3658,7 @@ function MapPanel({
           <div>
             <h2 className="text-lg font-extrabold">📍 两人位置</h2>
             <p className="mt-1 text-sm font-semibold text-[#b78597]">
-              {clientConfig.sync.enabled ? `房间 ${roomCode} · 实时同步` : "当前只显示本机位置"}
+              {canSyncLocation ? `房间 ${roomCode} · 实时同步` : "当前只显示本机位置"}
             </p>
           </div>
           <button
@@ -2500,37 +3666,44 @@ function MapPanel({
             onClick={watching ? stopWatching : startWatching}
             type="button"
           >
-            {watching ? "停止定位" : "开启定位"}
+            {syncingLocation ? "同步中" : watching ? "停止定位" : "开启定位"}
           </button>
         </div>
+        <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-pink-50/70 p-1.5">
+          {roleOptions.map((role) => {
+            const active = locationRole === role.id;
+            return (
+              <button
+                aria-pressed={active}
+                className={`rounded-xl px-3 py-2 text-sm font-extrabold transition ${active ? "bg-white text-[#e66086] shadow-card" : "text-[#b78597]"}`}
+                key={role.id}
+                onClick={() => {
+                  if (watching) stopWatching();
+                  setLocationRole(role.id);
+                  setMessage(`已切换为 ${role.label}，请重新开启定位`);
+                }}
+                type="button"
+              >
+                {role.icon} 我是{role.label}
+              </button>
+            );
+          })}
+        </div>
         {message && <p className="mt-3 rounded-2xl bg-pink-50 px-4 py-2 text-xs font-bold text-[#b78597]">{message}</p>}
-        {!clientConfig.sync.enabled && (
+        {!canSyncLocation && (
           <p className="mt-3 rounded-2xl bg-[#fff7ed] px-4 py-3 text-xs font-semibold leading-relaxed text-[#9c6b3d]">
-            云同步未开启，位置不会发送到双人房间。开启定位后，地图服务会接收展示地图所需的位置。
+            双人实时距离需要开启云同步并设置房间码。开启定位后，高德地图会接收展示地图所需的坐标。
           </p>
         )}
       </SectionCard>
 
       <SectionCard className="overflow-hidden p-0">
-        {center ? (
-          <iframe
-            className="h-72 w-full border-0"
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            src={mapSrc}
-            title="位置地图"
-          />
-        ) : (
-          <div className="flex h-72 flex-col items-center justify-center bg-pink-50/70 px-6 text-center">
-            <div className="text-5xl">🗺️</div>
-            <p className="mt-3 text-sm font-bold text-[#b78597]">开启定位后显示地图</p>
-          </div>
-        )}
+        <CoupleMapView myLocation={myLocation} partnerLocation={partnerLocation} />
       </SectionCard>
 
       <div className="grid grid-cols-2 gap-3">
         <LocationCard title="我的位置" point={myLocation} fallback="未开启定位" />
-        <LocationCard title="对方位置" point={partnerLocation} fallback={clientConfig.sync.enabled ? "等待对方上线" : "云同步未开启"} />
+        <LocationCard title="对方位置" point={partnerLocation} fallback={canSyncLocation ? "等待对方上线" : "未启用位置同步"} />
       </div>
 
       <SectionCard className="text-center">
@@ -2543,6 +3716,50 @@ function MapPanel({
   );
 }
 
+function CoupleMapView({ myLocation, partnerLocation }: { myLocation: LocationPoint | null; partnerLocation: LocationPoint | null }) {
+  const points = [myLocation, partnerLocation].filter((point): point is LocationPoint => Boolean(point));
+  const iframeSrc = buildAmapEmbedUrl(points);
+
+  return (
+    <div className="relative min-h-80 overflow-hidden rounded-[26px] bg-[#f8eef3]">
+      {points.length ? (
+        <>
+          <iframe
+            aria-label="两人位置高德地图"
+            className="h-80 w-full border-0"
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            src={iframeSrc}
+            title="两人位置高德地图"
+          />
+        </>
+      ) : (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/45 px-6 text-center backdrop-blur-sm">
+          <div className="text-5xl">🗺️</div>
+          <p className="mt-3 text-sm font-bold text-[#b78597]">选择身份并开启定位后显示位置</p>
+        </div>
+      )}
+      <div className="pointer-events-none absolute bottom-3 left-3 rounded-full bg-white/90 px-3 py-1 text-[10px] font-bold text-[#7b6270] shadow-card">
+        高德地图实时预览
+      </div>
+    </div>
+  );
+}
+
+function buildAmapEmbedUrl(points: LocationPoint[]) {
+  if (!points.length) return "about:blank";
+  const markers = points
+    .slice(0, 10)
+    .map((point) => `${point.longitude.toFixed(6)},${point.latitude.toFixed(6)},${point.label}`)
+    .join("|");
+  const params = new URLSearchParams({
+    markers,
+    src: "kitty-care",
+    callnative: "0",
+  });
+  return `https://uri.amap.com/marker?${params.toString()}`;
+}
+
 function LocationCard({ title, point, fallback }: { title: string; point: LocationPoint | null; fallback: string }) {
   return (
     <SectionCard className="p-4">
@@ -2552,6 +3769,9 @@ function LocationCard({ title, point, fallback }: { title: string; point: Locati
           <p className="mt-1 text-sm font-extrabold text-berry">{point.label}</p>
           <p className="mt-1 text-[10px] font-semibold text-[#c9a0b4]">
             {point.latitude.toFixed(4)}, {point.longitude.toFixed(4)}
+          </p>
+          <p className="mt-1 text-[10px] font-semibold text-[#c9a0b4]">
+            设备 {point.deviceId.slice(-4)}
           </p>
           <p className="mt-1 text-[10px] font-semibold text-[#c9a0b4]">
             {new Date(point.updatedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}

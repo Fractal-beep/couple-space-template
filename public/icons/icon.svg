@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Couple PWA icon">
-  <rect width="512" height="512" rx="112" fill="#fff4f8"/>
-  <circle cx="256" cy="270" r="150" fill="#ff9db7"/>
-  <path d="M146 178 116 98l82 44Zm220 0 30-80-82 44Z" fill="#ff7fa1"/>
-  <circle cx="208" cy="250" r="18" fill="#68384a"/>
-  <circle cx="312" cy="250" r="18" fill="#68384a"/>
-  <path d="M234 306c18 18 34 18 52 0" fill="none" stroke="#68384a" stroke-width="20" stroke-linecap="round"/>
-  <path d="M256 284c-22-22-58-40-58-78 0-26 20-48 46-48 15 0 27 7 36 18 9-11 21-18 36-18 26 0 46 22 46 48 0 38-36 56-58 78l-24 24Z" fill="#ffffff"/>
-</svg>

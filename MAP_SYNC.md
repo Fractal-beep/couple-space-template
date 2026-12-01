@@ -1,20 +1,20 @@
-# Map Sync Setup
+# 双人地图同步
 
-The map tab works locally without cloud sync. It only shows the current device location.
+地图同步使用 `couple_sync` 房间数据。公开模板默认关闭云同步并清空房间码。
 
-To let two people see each other in real time, enable Supabase in `config/client.config.ts` and create this table:
+两台设备需要满足：
 
-```sql
-create table if not exists public.couple_locations (
-  room_code text not null,
-  device_id text not null,
-  label text not null,
-  latitude double precision not null,
-  longitude double precision not null,
-  updated_at timestamptz not null default now(),
-  primary key (room_code, device_id)
-);
-```
+- 访问同一个网站
+- 在配置自己的 Supabase 项目并设置访问权限后，使用同一个自定义房间码
+- 各自选择不同身份
+- 都点击地图页里的“开启定位”
+- 浏览器允许定位权限
 
-For a production customer, add Row Level Security policies before enabling this. A plain room code is convenient for tests, but not strong privacy protection.
+开启云同步后，位置会保存在 `couple_sync.data.locations` 里。开启定位后，高德地图也会接收显示地图所需的坐标。仅使用房间码无法保护位置记录，公开部署前应配置身份验证与访问控制。
 
+如果看不到对方：
+
+- 先确认两边都进的是同一个房间码
+- 让两边都重新点击“开启定位”
+- 等待 10 秒左右刷新对方位置
+- 如果一方使用微信内置浏览器失败，换 Safari 或 Chrome

@@ -14,12 +14,12 @@ Example:
 ```ts
 export const clientConfig = {
   theme: "korean",
-  appName: "小红空间",
+  appName: "客户名字空间",
   // ...
 };
 ```
 
-Theme switching is hidden by default. Set `features.showThemeSwitcher` to `true` to show it.
+Set page backgrounds under `assets.backgrounds` in `config/client.config.ts`. Put the source images in `public/`.
 
-Generic, unnamed app icons are in `public/icons/`. The template uses a plain pink background in `app/globals.css` and includes no personal background images.
+PWA icon paths are defined in `public/manifest.webmanifest` and `app/layout.tsx`.
 

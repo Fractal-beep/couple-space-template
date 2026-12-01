@@ -45,26 +45,34 @@ export type ClientConfig = {
   anniversaryDate: string;
   customMessage: string;
   avatar: string;
-  galleryPhotos: string[];
-  weatherLocation: {
-    city: string;
-    latitude: number | null;
-    longitude: number | null;
+  assets: {
+    appIcon: string;
+    backgrounds: {
+      home: string;
+      weather: string;
+      period: string;
+      tasks: string;
+      todos: string;
+      anniversary: string;
+      map: string;
+    };
   };
   pet: {
+    enabled: boolean;
     name: string;
-    type: "siamese-cat";
+    color: string;
+    floatingDefault: boolean;
   };
-  features: {
-    showThemeSwitcher: boolean;
-    showAlbum: boolean;
+  weatherLocation: {
+    city: string;
+    latitude: number;
+    longitude: number;
   };
   sync: {
     enabled: boolean;
     supabaseUrl: string;
     supabaseAnonKey: string;
     roomCode: string;
-    bucket: string;
   };
   defaults: {
     todos: SeedTodo[];
@@ -78,32 +86,40 @@ export const clientConfig: ClientConfig = {
   theme: "kitty",
   appName: "小红空间",
   appTitle: "小红空间",
-  appDescription: "粉色小猫风格的情侣关怀网页版 App 模板",
-  girlName: "小红",
-  boyName: "小明",
+  appDescription: "粉色 INS 风情侣关怀网页 App 模板",
+  girlName: "小明",
+  boyName: "小红",
   anniversaryDate: "",
-  customMessage: "小明和小红的专属空间",
-  avatar: "/icons/icon-192.png",
-  galleryPhotos: [],
-  weatherLocation: {
-    city: "当前位置",
-    latitude: null,
-    longitude: null,
+  customMessage: "今天也要好好爱你",
+  avatar: "/icons/white-icon-192.png",
+  assets: {
+    appIcon: "/icons/white-icon-192.png",
+    backgrounds: {
+      home: "",
+      weather: "",
+      period: "",
+      tasks: "",
+      todos: "",
+      anniversary: "",
+      map: "",
+    },
   },
   pet: {
+    enabled: true,
     name: "小猫",
-    type: "siamese-cat",
+    color: "#fff3e8",
+    floatingDefault: false,
   },
-  features: {
-    showThemeSwitcher: false,
-    showAlbum: false,
+  weatherLocation: {
+    city: "实时定位",
+    latitude: 0,
+    longitude: 0,
   },
   sync: {
     enabled: false,
     supabaseUrl: "",
     supabaseAnonKey: "",
     roomCode: "",
-    bucket: "photos",
   },
   defaults: {
     todos: [
@@ -123,10 +139,12 @@ export const clientConfig: ClientConfig = {
       { id: "read", icon: "📖", title: "阅读", hint: "留一点安静时间" },
     ],
     wishes: [
-      { id: "w1", emoji: "🍑", text: "想吃一点甜甜的东西～", sent: false },
-      { id: "w2", emoji: "🧋", text: "想喝一杯奶茶～", sent: false },
-      { id: "w3", emoji: "🥺", text: "想你了，陪我聊聊天～", sent: false },
-      { id: "w4", emoji: "🤗", text: "想要一个抱抱～", sent: false },
+      { id: "w1", emoji: "🍑", text: "想吃甜甜的小蛋糕～", sent: false },
+      { id: "w2", emoji: "🧋", text: "想喝奶茶了，给我点一杯嘛～", sent: false },
+      { id: "w3", emoji: "🥺", text: "想你了，快来陪我～", sent: false },
+      { id: "w4", emoji: "🤗", text: "想抱抱你，快点回来～", sent: false },
+      { id: "w5", emoji: "🍜", text: "想吃好吃的，带我出去嘛～", sent: false },
+      { id: "w6", emoji: "🎬", text: "想看电影，陪我去嘛～", sent: false },
     ],
   },
 };
